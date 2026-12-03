@@ -79,21 +79,21 @@ export class HUD {
       zIndex: '10',
     });
 
+    // OUR BOGURA: no big play circle in the middle of the screen any more; while the mouse is free a small hint sits at the bottom instead
     Object.assign(this.play.style, {
       position: 'fixed',
       left: '50%',
-      top: '50%',
-      width: '76px',
-      height: '76px',
-      margin: '-38px 0 0 -38px',
-      borderRadius: '50%',
-      background: 'rgba(0,0,0,0.45)',
-      border: '2px solid rgba(255,255,255,0.7)',
+      bottom: '18px',
+      transform: 'translateX(-50%)',
+      padding: '4px 12px',
+      borderRadius: '12px',
+      background: 'rgba(0,0,0,0.35)',
+      color: 'rgba(255,255,255,0.85)',
+      font: '13px system-ui, sans-serif',
       pointerEvents: 'none',
       zIndex: '10',
     });
-    this.play.innerHTML =
-      '<svg viewBox="0 0 24 24" width="76" height="76"><path d="M9.5 7.5v9l7.5-4.5z" fill="#fff"/></svg>';
+    this.play.textContent = 'খেলতে স্ক্রিনে ক্লিক করুন';
 
     Object.assign(this.spinner.style, {
       position: 'fixed',
