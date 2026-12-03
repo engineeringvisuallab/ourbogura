@@ -22,6 +22,8 @@ import { StationStops } from './StationStops';
 import type { RaceCourse } from '../race/RaceCourse';
 import type { TrafficSignals } from './TrafficSignals';
 import { J1_ROAD_START } from './J1Link';
+import { oneway, randomRoadSpot } from '../bogura/OsmRoads';
+import { OsmRoute } from '../bogura/OsmRoute';
 
 /** STEP J1-AI2: the player is this close (m) to the J1 centre -> some AI cars are placed inside the star (zone radius 315 m + the spawn ring 260 m = the zone is reachable). */
 const J1_SPAWN_NEAR = J1_ROAD_START + 260;
@@ -38,6 +40,8 @@ export interface TrafficDeps {
   stops?: BusStops;
   /** Traffic lights: AI drivers obey them. */
   signals?: TrafficSignals;
+  /** OUR BOGURA: ground height for the OSM routes */
+  heightAt?: (x: number, z: number) => number;
 }
 
 /** Cargo trucks, fuel tankers and buses: they keep to the slow kerb lane of a big highway. */
@@ -143,7 +147,48 @@ export class TrafficManager {
     }
   }
 
+  /** OUR BOGURA: a new AI car on an OSM road line (OsmRoute), 110-260 m from the player, with a driver, like every other spawn. */
+  private trySpawnOsm(focus: THREE.Vector3): void {
+    const T = Config.traffic;
+    const rmax = Math.min(T.spawnMax, PhysicsConfig.activeRadius * 0.9);
+    const ground = this.d.heightAt ?? ((): number => 0);
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const spot = randomRoadSpot(focus.x, focus.z, T.spawnMin, rmax, Math.random, (L) => !L.bridge && L.w >= 3);
+      if (!spot) return;
+      if (!this.d.terrainPhysics.hasColliderAt(spot.x, spot.z)) continue;
+      let crowded = false;
+      for (const v of this.d.vehicles.vehicles) {
+        v.physWorld(V3);
+        if (Math.hypot(V3.x - spot.x, V3.z - spot.z) < T.spawnGap) { crowded = true; break; }
+      }
+      if (crowded) continue;
+      const kind: RoadKind = spot.L.c === 0 ? 'arterial' : spot.L.c === 1 ? 'collector' : 'local';
+      const spec = this.pickSpec(kind, spot.x, spot.z);
+      if (!spec) continue;
+      if (spot.L.w < 4.5 && spec.look.kind === 'bus') continue;
+      const ow = oneway(spot.L);
+      const dir: 1 | -1 = ow !== 0 ? (ow as 1 | -1) : Math.random() < 0.5 ? 1 : -1;
+      const route = new OsmRoute(spot.L, spot.v, spot.t, dir, 0.7 + Math.random() * 0.28, ground, (L) => L.c !== 3 && !L.bridge && !(L.w < 4.5 && spec.look.kind === 'bus'));
+      route.start();
+      route.fill(0, 12);
+      if (route.pts.length < 2) continue;
+      const p0 = route.pts[0], p1 = route.pts[1];
+      const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
+      V3.set(p0.x, p0.y - groundY(spec) + 0.25, p0.z);
+      const driver = this.d.people.createPerson();
+      const car = this.d.vehicles.spawn(spec, V3, yaw, driver, this.paint(spec));
+      const [lo, hi] = spec.pax ?? [0, 0];
+      const pax = lo + Math.floor(Math.random() * (hi - lo + 1));
+      for (let i = 0; i < pax; i++) if (!car.seatPassenger(this.d.people.createPerson())) break;
+      car.ai = new AIDriver(car, route as unknown as RouteBuilder);
+      if (spec.reckless && Math.random() < spec.reckless) car.ai.reckless = 0.6 + Math.random() * 0.4;
+      car.setEnabled(true);
+      return;
+    }
+  }
+
   private trySpawn(focus: THREE.Vector3): void {
+    if (Config.bogura.enabled) { this.trySpawnOsm(focus); return; }
     const T = Config.traffic;
     const g = this.d.graph;
     // STEP J1-AI2: the open star of J1 is not a road (arms start 315 m from its centre), so the normal spawn below never finds a spot inside it. Near J1 some spawns go there.

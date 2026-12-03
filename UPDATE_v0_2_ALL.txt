@@ -1,0 +1,5 @@
+Our Bogura v0.2 - ALL changes since v0.1 in one zip (replaces the 5 earlier v0.2 zips)
+
+1. Delete the folder public/data/osm-roads
+2. Copy everything in this zip over your ourbogura folder (same paths, overwrite all)
+3. npm run build must pass (checked: tsc + vite build OK)

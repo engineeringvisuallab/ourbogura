@@ -9,6 +9,7 @@ export const OSM_TILE = 5000;
 /** A piece is filed in the tile of its middle and is at most ~600 m long: it can reach this far outside its tile. */
 const REACH = 320;
 const CELL = 50;
+const VCELL = 4;
 /** Highway index (index.json `highway`) -> carriageway width (m). */
 const HW_WIDTH = [8, 7.5, 7, 6, 5.5, 4.5, 4, 3.5, 3, 4, 3, 1.6, 1.6, 1.6, 1.4, 2.5, 1.6, 4];
 /** Fallback width by class (primary, secondary, other, trail). */
@@ -25,6 +26,8 @@ export interface OsmLine {
   name: string | null;
   /** x0, z0, x1, z1 ... absolute game metres */
   p: Float64Array;
+  /** traffic direction: 0 two-way, 1 only along p, -1 only against p (a carriageway of a divided road; worked out by `oneway`) */
+  dir?: number;
 }
 
 export interface OsmTile {
@@ -33,6 +36,8 @@ export interface OsmTile {
   lines: OsmLine[];
   /** cell key -> [line, seg, line, seg ...] */
   grid: Map<number, number[]>;
+  /** VCELL key -> [line, vertex index (in points), ...]: where lines meet (junctions, piece joints) */
+  verts: Map<number, number[]>;
 }
 
 interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; p: number[] }[] }
@@ -58,6 +63,7 @@ function cellKey(ix: number, iz: number): number { return (ix + 32768) * 65536 +
 function buildTile(i: number, j: number, raw: RawTile): OsmTile {
   const lines: OsmLine[] = [];
   const grid = new Map<number, number[]>();
+  const verts = new Map<number, number[]>();
   for (const L of raw.lines) {
     const q = L.p;
     const p = new Float64Array(q.length);
@@ -68,6 +74,12 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     const line: OsmLine = { c: L.c, h, w: lineWidth(L.c, h), bridge: L.b === 1, name: L.n !== undefined ? raw.names[L.n] ?? null : null, p };
     const li = lines.length;
     lines.push(line);
+    for (let k = 0; k < p.length; k += 2) {
+      const vk = cellKey(Math.floor(p[k] / VCELL), Math.floor(p[k + 1] / VCELL));
+      let a = verts.get(vk);
+      if (!a) verts.set(vk, (a = []));
+      a.push(li, k >> 1);
+    }
     const pad = line.w / 2 + 6;
     for (let s = 0; s + 3 < p.length; s += 2) {
       const ax = Math.floor((Math.min(p[s], p[s + 2]) - pad) / CELL), bx = Math.floor((Math.max(p[s], p[s + 2]) + pad) / CELL);
@@ -80,7 +92,7 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
       }
     }
   }
-  return { i, j, lines, grid };
+  return { i, j, lines, grid, verts };
 }
 
 async function loadIndex(): Promise<void> {
@@ -114,7 +126,7 @@ export async function loadTile(i: number, j: number): Promise<OsmTile | null> {
         const r = await fetch(`${base}t_${key}.json`);
         tiles.set(key, buildTile(i, j, (await r.json()) as RawTile));
       } catch {
-        tiles.set(key, { i, j, lines: [], grid: new Map() });
+        tiles.set(key, { i, j, lines: [], grid: new Map(), verts: new Map() });
       }
     })();
     loading.set(key, p);
@@ -163,4 +175,101 @@ export function roadEdgeDistance(x: number, z: number, max = 6): number {
 export function onOsmRoad(x: number, z: number, clear: number): boolean {
   if (areaPaved(x, z)) return true;
   return roadEdgeDistance(x, z, clear + 0.01) < clear;
+}
+
+/** Every loaded tile. */
+export function loadedTiles(): IterableIterator<OsmTile> { return tiles.values(); }
+
+/** The line vertices within `r` m (<= VCELL) of (x, z), in every loaded tile: [line, vertex index] pairs. */
+export function vertsNear(x: number, z: number, r: number, out: { L: OsmLine; v: number }[]): { L: OsmLine; v: number }[] {
+  out.length = 0;
+  const ti = Math.floor(x / OSM_TILE), tj = Math.floor(z / OSM_TILE);
+  const cx = Math.floor(x / VCELL), cz = Math.floor(z / VCELL);
+  for (let i = ti - 1; i <= ti + 1; i++) for (let j = tj - 1; j <= tj + 1; j++) {
+    const t = tiles.get(`${i}_${j}`);
+    if (!t) continue;
+    for (let a = cx - 1; a <= cx + 1; a++) for (let b = cz - 1; b <= cz + 1; b++) {
+      const l = t.verts.get(cellKey(a, b));
+      if (!l) continue;
+      for (let n = 0; n < l.length; n += 2) {
+        const L = t.lines[l[n]], v = l[n + 1];
+        if (Math.hypot(L.p[v * 2] - x, L.p[v * 2 + 1] - z) <= r) out.push({ L, v });
+      }
+    }
+  }
+  return out;
+}
+
+/** A random point on a loaded road (not a trail) between rmin and rmax m from (fx, fz): the line, segment start vertex, fraction, and the point. */
+export function randomRoadSpot(fx: number, fz: number, rmin: number, rmax: number, rnd: () => number, ok?: (L: OsmLine) => boolean): { L: OsmLine; v: number; t: number; x: number; z: number } | null {
+  for (let tries = 0; tries < 40; tries++) {
+    const a = rnd() * Math.PI * 2, r = rmin + rnd() * (rmax - rmin);
+    const x = fx + Math.cos(a) * r, z = fz + Math.sin(a) * r;
+    const t = tiles.get(`${Math.floor(x / OSM_TILE)}_${Math.floor(z / OSM_TILE)}`);
+    if (!t) continue;
+    const l = t.grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (!l || !l.length) continue;
+    const n = Math.floor(rnd() * (l.length / 2)) * 2;
+    const L = t.lines[l[n]], s = l[n + 1];
+    if (L.c === 3 || (ok && !ok(L))) continue;
+    const u = rnd();
+    const px = L.p[s] + (L.p[s + 2] - L.p[s]) * u, pz = L.p[s + 1] + (L.p[s + 3] - L.p[s + 1]) * u;
+    const d = Math.hypot(px - fx, pz - fz);
+    if (d < rmin || d > rmax) continue;
+    return { L, v: s >> 1, t: u, x: px, z: pz };
+  }
+  return null;
+}
+
+/**
+ * Traffic direction of a line: a carriageway of a divided road (a primary line with a parallel primary twin 6..40 m to one side) is one-way. Left-hand traffic:
+ * the other carriageway is on the driver's right, so the line is driven along p when its twin lies to the right of p. Cached on the line.
+ */
+export function oneway(L: OsmLine): number {
+  if (L.dir !== undefined) return L.dir;
+  L.dir = 0;
+  if (L.c !== 0 || L.p.length < 4) return 0;
+  // the middle segment
+  const k = Math.floor((L.p.length / 2 - 1) / 2) * 2;
+  const ax = L.p[k], az = L.p[k + 1], bx = L.p[k + 2], bz = L.p[k + 3];
+  const len = Math.hypot(bx - ax, bz - az) || 1;
+  const tx = (bx - ax) / len, tz = (bz - az) / len;
+  const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+  // right of the direction of travel (x right, z down the map = south): right normal of (tx, tz) is (-tz, tx)
+  for (const side of [1, -1]) {
+    for (let d = 6; d <= 40; d += 2) {
+      const qx = mx - tz * d * side, qz = mz + tx * d * side;
+      const hit = segAt(qx, qz, 2.5, (o) => o !== L && o.c === 0);
+      if (!hit) continue;
+      // parallel?
+      if (Math.abs(hit.tx * tx + hit.tz * tz) < 0.85) continue;
+      L.dir = side;
+      return L.dir;
+    }
+  }
+  return 0;
+}
+
+/** The nearest loaded line segment within r m that passes `ok`: its unit direction. */
+function segAt(x: number, z: number, r: number, ok: (L: OsmLine) => boolean): { L: OsmLine; tx: number; tz: number } | null {
+  const ck = cellKey(Math.floor(x / CELL), Math.floor(z / CELL));
+  const ti = Math.floor(x / OSM_TILE), tj = Math.floor(z / OSM_TILE);
+  let best: { L: OsmLine; tx: number; tz: number } | null = null, bd = r;
+  for (let i = ti - 1; i <= ti + 1; i++) for (let j = tj - 1; j <= tj + 1; j++) {
+    const t = tiles.get(`${i}_${j}`);
+    const a = t?.grid.get(ck);
+    if (!t || !a) continue;
+    for (let n = 0; n < a.length; n += 2) {
+      const L = t.lines[a[n]];
+      if (!ok(L)) continue;
+      const s = a[n + 1], p = L.p;
+      const ax = p[s], az = p[s + 1], dx = p[s + 2] - ax, dz = p[s + 3] - az, l2 = dx * dx + dz * dz;
+      if (l2 < 1e-6) continue;
+      let u = ((x - ax) * dx + (z - az) * dz) / l2;
+      u = u < 0 ? 0 : u > 1 ? 1 : u;
+      const d = Math.hypot(ax + dx * u - x, az + dz * u - z);
+      if (d < bd) { bd = d; const l = Math.sqrt(l2); best = { L, tx: dx / l, tz: dz / l }; }
+    }
+  }
+  return best;
 }

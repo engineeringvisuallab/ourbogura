@@ -1,3 +1,4 @@
+import { randomRoadSpot } from '../bogura/OsmRoads';
 import * as THREE from 'three';
 import type { Player } from '../characters';
 import type { FloatingOrigin } from '../world/FloatingOrigin';
@@ -236,6 +237,7 @@ export class PeopleManager {
     const T = Config.people;
     // near a station: some people are already waiting on the platform
     if (this.st && Math.random() < 0.3 && this.spawnOnPlatform(focus)) return;
+    if (Config.bogura.enabled) { this.trySpawnOsm(focus); return; }
     const g = this.d.graph;
     const inCity = this.d.terrain.sites.some((s) => Math.hypot(s.x - focus.x, s.z - focus.z) < s.coreRadius + 250);
     for (let attempt = 0; attempt < 8; attempt++) {
@@ -271,6 +273,28 @@ export class PeopleManager {
       this.tmpV.set(tmpPt.x, tmpPt.y + 0.05 + this.walkLift, tmpPt.z);
       this.adopt(p, this.tmpV, 'sidewalk');
       this.maybeArm(p);
+      return;
+    }
+  }
+
+  /** OUR BOGURA: somebody at the side of an OSM road (on the verge, facing along the road or across it), who then stands around and strolls like everybody. */
+  private trySpawnOsm(focus: THREE.Vector3): void {
+    const T = Config.people;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const spot = randomRoadSpot(focus.x, focus.z, T.spawnMin, T.spawnMax, Math.random, (L) => !L.bridge);
+      if (!spot) return;
+      const p = spot.L.p, k = spot.v * 2;
+      const dx = p[k + 2] - p[k], dz = p[k + 3] - p[k + 1], l = Math.hypot(dx, dz) || 1;
+      const side = Math.random() < 0.5 ? 1 : -1;
+      const off = spot.L.w / 2 + 0.8 + Math.random() * 2.5;
+      const x = spot.x + (dz / l) * off * side, z = spot.z - (dx / l) * off * side;
+      if (!this.walkable(x, z)) continue;
+      const person = this.createPerson();
+      this.tmpV.set(x, this.d.terrain.heightAt(x, z), z);
+      person.heading = Math.random() < 0.7 ? Math.atan2(dx, dz) + (Math.random() < 0.5 ? 0 : Math.PI) : Math.random() * Math.PI * 2;
+      this.adopt(person, this.tmpV, 'idle');
+      person.timer = Math.random() * 4;
+      this.maybeArm(person);
       return;
     }
   }
