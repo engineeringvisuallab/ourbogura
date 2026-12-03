@@ -273,3 +273,8 @@ function segAt(x: number, z: number, r: number, ok: (L: OsmLine) => boolean): { 
   }
   return best;
 }
+
+/** The loaded line whose centre line is nearest to (x, z), within r m (<= CELL), or null. */
+export function roadNear(x: number, z: number, r: number): OsmLine | null {
+  return segAt(x, z, r, () => true)?.L ?? null;
+}

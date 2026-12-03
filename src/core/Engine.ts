@@ -1,6 +1,7 @@
 import { CentralParkLayer } from '../park/CentralParkLayer';
 import { AreaLayer } from '../bogura/areas/AreaLayer';
 import { OsmRoadLayer } from '../bogura/OsmRoadLayer';
+import { CoordHud } from '../ui/CoordHud';
 import { RailTrackLayer } from '../bogura/RailTrackLayer';
 import * as THREE from 'three';
 import { bootMark } from './BootTimer';
@@ -306,6 +307,9 @@ export class Engine {
   private centralPark: CentralParkLayer;
   /** OUR BOGURA: the real areas (Banani mor ...), the OSM road layer and the railway track (null when the Bogura map is off). */
   private bogAreas: AreaLayer | null = null;
+  /** OUR BOGURA: X / Y / Z, lat / lon, road, union, thana readout (F4). */
+  private coordHud: CoordHud | null = null;
+  private readonly coordPos = new THREE.Vector3();
   private bogRoads: OsmRoadLayer | null = null;
   private bogRail: RailTrackLayer | null = null;
   private trainBoard: StationBoard;
@@ -838,6 +842,7 @@ export class Engine {
     // --- the always-on site map (top-right) ---
     this.cityPlan = new CityPlan(this.world.terrain.sites);
     this.minimap = new Minimap(container, this.world.seed.value, this.world.terrain.sites, this.cityPlan, this.rail, this.world.terrain.roads);
+    if (Config.bogura.enabled) this.coordHud = new CoordHud(container, () => this.minimap.infoBottom);
     this.minimap.onFullChange = (open) => {
       // the full map needs the free mouse (wheel zoom, wheel-click move); give it back to the game when it closes
       if (open) {
@@ -1235,6 +1240,11 @@ export class Engine {
         this.race.update(dt, { x: ms.me.x, z: ms.me.z, enter: this.input.gameplayActive && this.input.wasPressed('Enter'), inRaceJeep: inJeep, racers });
       }
       this.minimap.update(dt, ms);
+      if (this.coordHud) {
+        if (this.input.wasPressed('F4')) this.coordHud.toggle();
+        this.player.getWorldPosition(this.coordPos);
+        this.coordHud.update(dt, this.coordPos);
+      }
     }
     this.updateAreaLabel();
     this.railPhysics.update(dt, this.world.playerWorld.x, this.world.playerWorld.z);

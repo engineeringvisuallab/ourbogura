@@ -1,4 +1,6 @@
 import { UI_FONT } from './theme';
+import { Config } from '../core/Config';
+import { thanaList, unionsOf, type AdminPlace } from '../bogura/BoguraAdmin';
 
 /** A ready-made destination: a button in the box that takes the player straight to (x, z). */
 export interface GotoPlace {
@@ -23,6 +25,11 @@ export class GotoPanel {
   private inX = document.createElement('input');
   private inZ = document.createElement('input');
   private note = document.createElement('div');
+  /** OUR BOGURA: Thana > Union menus (like the Bangladesh game): Go takes the player to the centre of the union (or of the thana) */
+  private selThana = document.createElement('select');
+  private selUnion = document.createElement('select');
+  private centreNote = document.createElement('div');
+  private unionList: AdminPlace[] = [];
 
   constructor(
     parent: HTMLElement,
@@ -43,7 +50,7 @@ export class GotoPanel {
       padding: '20px', background: 'rgba(3,10,14,.74)', backdropFilter: 'blur(6px)', pointerEvents: 'auto',
     });
     Object.assign(this.panel.style, {
-      width: 'min(420px,96vw)', borderRadius: '20px', border: '1px solid rgba(255,255,255,.2)',
+      width: 'min(440px,96vw)', maxHeight: '94vh', overflowY: 'auto', borderRadius: '20px', border: '1px solid rgba(255,255,255,.2)',
       background: 'linear-gradient(155deg,#172b30,#0b171b)', color: '#fff', padding: '24px',
       boxShadow: '0 24px 70px rgba(0,0,0,.5)', fontFamily: UI_FONT,
     });
@@ -54,6 +61,48 @@ export class GotoPanel {
     const sub = document.createElement('div');
     sub.textContent = 'X (পূর্ব) আর Y (উত্তর) লিখুন, তারপর Enter বা "যান" চাপুন। Z = উচ্চতা। বন্ধ করতে 0 বা Esc।';
     Object.assign(sub.style, { fontSize: '14px', color: 'rgba(255,255,255,.7)', lineHeight: '1.65', marginBottom: '16px' });
+
+    const menus = document.createElement('div');
+    if (Config.bogura.enabled) {
+      sub.textContent = 'থানা আর ইউনিয়ন বেছে নিন: শেষ যেটা বাছবেন তার মাঝখানে যাবেন। অথবা X (পূর্ব) আর Y (উত্তর) লিখুন (Z = উচ্চতা)। বন্ধ করতে 0 বা Esc।';
+      const field = (sel: HTMLSelectElement, label: string): void => {
+        const wrap = document.createElement('label');
+        wrap.style.cssText = 'display:block;font-size:13px;color:rgba(255,255,255,.75);margin-bottom:10px;';
+        wrap.textContent = label;
+        Object.assign(sel.style, {
+          display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '4px', padding: '9px 12px', borderRadius: '10px',
+          border: '1px solid rgba(255,255,255,.25)', background: '#10252a', color: '#fff', font: `600 15px ${UI_FONT}`, outline: 'none',
+        });
+        sel.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.code === 'Escape') { e.preventDefault(); this.close(); } });
+        sel.addEventListener('keyup', (e) => e.stopPropagation());
+        wrap.appendChild(sel);
+        menus.appendChild(wrap);
+      };
+      const opt = (sel: HTMLSelectElement, value: string, text: string): void => {
+        const o = document.createElement('option');
+        o.value = value;
+        o.textContent = text;
+        sel.appendChild(o);
+      };
+      opt(this.selThana, '', '- থানা বাছুন (বগুড়া জেলা) -');
+      for (const t of thanaList()) opt(this.selThana, String(t.index), t.name);
+      field(this.selThana, 'Thana (থানা)');
+      field(this.selUnion, 'Union (ইউনিয়ন)');
+      const fillUnions = (): void => {
+        this.selUnion.textContent = '';
+        const ti = this.selThana.value;
+        this.unionList = ti === '' ? [] : unionsOf(Number(ti));
+        opt(this.selUnion, '', ti === '' ? '- আগে থানা বাছুন -' : '- ইউনিয়ন বাছুন -');
+        this.unionList.forEach((u, i) => opt(this.selUnion, String(i), u.name));
+        this.selUnion.disabled = this.unionList.length === 0;
+        this.showCentre();
+      };
+      this.selThana.addEventListener('change', fillUnions);
+      this.selUnion.addEventListener('change', () => this.showCentre());
+      fillUnions();
+      Object.assign(this.centreNote.style, { fontSize: '13px', color: '#7fe9ff', minHeight: '18px', marginBottom: '12px' });
+      menus.appendChild(this.centreNote);
+    }
 
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:10px;';
@@ -134,7 +183,7 @@ export class GotoPanel {
       }
       this.panel.appendChild(quick);
     }
-    this.panel.append(row, this.note, btns);
+    this.panel.append(menus, row, this.note, btns);
     this.overlay.appendChild(this.panel);
     this.overlay.addEventListener('click', (e) => { if (e.target === this.overlay) this.close(); });
     parent.appendChild(this.overlay);
@@ -153,8 +202,13 @@ export class GotoPanel {
     this.note.style.display = 'none';
     this.overlay.style.display = 'flex';
     if (document.pointerLockElement) document.exitPointerLock(); // the mouse is needed for the boxes
-    this.inX.focus();
-    this.inX.select();
+    this.inX.value = '';
+    this.inZ.value = '';
+    if (Config.bogura.enabled) this.selThana.focus();
+    else {
+      this.inX.focus();
+      this.inX.select();
+    }
   }
 
   close(relock = false): void {
@@ -183,7 +237,32 @@ export class GotoPanel {
     return null;
   }
 
+  /** OUR BOGURA: the chosen union, else the chosen thana (centre in world metres + label), or null. */
+  private chosenPlace(): { x: number; z: number; label: string } | null {
+    if (!Config.bogura.enabled) return null;
+    const u = this.selUnion.value === '' ? null : this.unionList[Number(this.selUnion.value)];
+    if (u) return { x: u.x, z: u.z, label: `${u.name} Union` };
+    const ti = this.selThana.value;
+    if (ti === '') return null;
+    const t = thanaList().find((q) => q.index === Number(ti));
+    return t ? { x: t.x, z: t.z, label: `${t.name} Thana` } : null;
+  }
+
+  private showCentre(): void {
+    const c = this.chosenPlace();
+    this.centreNote.textContent = c ? `${c.label}: মাঝখান X ${Math.round(c.x)}, Y ${Math.round(-c.z)}` : '';
+    this.note.style.display = 'none';
+  }
+
   private go(): void {
+    const typed = this.inX.value.trim() !== '' || this.inZ.value.trim() !== '';
+    const place = this.chosenPlace();
+    if (!typed && place) {
+      const err = this.onGo(place.x, place.z);
+      if (err) return this.fail(err);
+      this.toast(`📍 ${place.label}`);
+      return this.close(true);
+    }
     const v = this.parse();
     if (!v) return this.fail('X আর Y দুটোই সংখ্যায় লিখুন (যেমন X = 160, Y = 192)।');
     const err = this.onGo(v[0], v[1]);
@@ -198,7 +277,7 @@ export class GotoPanel {
 
   private onKey = (e: KeyboardEvent): void => {
     const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
     if (e.code === 'Escape' && this.isOpen) {
       e.stopImmediatePropagation();
       this.close();
