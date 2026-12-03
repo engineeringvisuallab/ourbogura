@@ -1,0 +1,35 @@
+{
+  "name": "ourbogura",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Our Bogura (আমাদের বগুড়া) - বগুড়া শহরের বাংলা ওপেন-ওয়ার্ল্ড গেম। Amader Bogura, amader game.",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "game",
+    "three.js",
+    "rapier",
+    "bangla",
+    "bogura",
+    "open-world"
+  ],
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "@fontsource/noto-sans-bengali": "^5.3.0",
+    "three": "^0.186.1"
+  },
+  "devDependencies": {
+    "@types/three": "^0.186.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.4"
+  }
+}
