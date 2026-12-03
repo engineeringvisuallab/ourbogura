@@ -96,7 +96,7 @@ export class TrainManager {
     this.show = opts.show ?? 2400;
     this.hide = opts.hide ?? 2700;
     this.fleet = new TrainFleet(rail, { seed: opts.seed ?? DEFAULT_TRAIN_SEED, keepEvents: opts.keepEvents ?? false, signals: opts.signals ?? true });
-    for (const key of opts.start ?? DEFAULT_TRAIN_START) this.fleet.spawn(key);
+    if (rail.edges.length > 0) for (const key of opts.start ?? DEFAULT_TRAIN_START) this.fleet.spawn(key); // OUR BOGURA: no railway yet = no trains
   }
 
   get trains(): readonly Train[] {

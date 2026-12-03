@@ -1,4 +1,7 @@
 import { CentralParkLayer } from '../park/CentralParkLayer';
+import { AreaLayer } from '../bogura/areas/AreaLayer';
+import { OsmRoadLayer } from '../bogura/OsmRoadLayer';
+import { RailTrackLayer } from '../bogura/RailTrackLayer';
 import * as THREE from 'three';
 import { bootMark } from './BootTimer';
 import { Q, DynamicResolution, SlowDeviceWatch, currentChoice } from './Quality';
@@ -131,8 +134,9 @@ function mapSize(kind: string): { len?: number; wide?: number } {
 /** The same vehicle can be called from the N menu only once per minute. */
 const SUMMON_COOLDOWN_MS = 60_000;
 /** Where the player's parked start fleet stands (user, 2026-11-21: X -308 Z -67) and the yaw of its nose: towards the J1-S 8-lane road. */
-const FLEET_POS = FLEET_PARK;
-const FLEET_YAW = FLEET_PARK.yaw;
+// OUR BOGURA: the parked start fleet stands near the start point (Config.bogura.fleet)
+const FLEET_POS = Config.bogura.enabled ? { ...Config.bogura.fleet } : FLEET_PARK;
+const FLEET_YAW = FLEET_POS.yaw;
 
 /** What Engine.prepare() has started (see there). */
 export interface EnginePrep {
@@ -300,6 +304,10 @@ export class Engine {
   private signalLayer: SignalLayer;
   private stationSigns: StationSignLayer;
   private centralPark: CentralParkLayer;
+  /** OUR BOGURA: the real areas (Banani mor ...), the OSM road layer and the railway track (null when the Bogura map is off). */
+  private bogAreas: AreaLayer | null = null;
+  private bogRoads: OsmRoadLayer | null = null;
+  private bogRail: RailTrackLayer | null = null;
   private trainBoard: StationBoard;
   private trainAnnouncer: TrainAnnouncer;
   /** The player as a train passenger (F at a platform next to a standing train; F again at a station to get off). */
@@ -431,6 +439,12 @@ export class Engine {
     this.stationSigns = new StationSignLayer(this.world.root, this.rail, (x, z) => this.world.terrain.heightAt(x, z)); // English + Bangla lettering on the station boards
     this.hkGarden = new HkGardenLayer(this.world.root, (x, z) => this.world.terrain.heightAt(x, z)); // STEP HK-10c: empty unless Config.roads.hatikamrul.enabled
     this.centralPark = new CentralParkLayer(this.world.root, (x, z) => this.world.terrain.heightAt(x, z)); // 2026-11-22: park + fountain inside the Central station ring
+    if (Config.bogura.enabled) {
+      const ground = (x: number, z: number): number => this.world.terrain.heightAt(x, z);
+      this.bogAreas = new AreaLayer(this.world.root, physics, this.world.origin.origin);
+      this.bogRoads = new OsmRoadLayer(this.world.root, ground);
+      this.bogRail = new RailTrackLayer(this.world.root, ground);
+    }
     this.trainBoard = new StationBoard(this.trains.fleet, this.rail);
 
     bootMark('roads & bridges');
@@ -444,6 +458,10 @@ export class Engine {
       const p = mallToWorld(door.lx + 25, 0);
       const len = Math.hypot(door.x - p.x, door.z - p.z) || 1;
       this.startPoint = { x: p.x, z: p.z, ux: (door.x - p.x) / len, uz: (door.z - p.z) / len };
+      if (Config.bogura.enabled) { // OUR BOGURA: Config.bogura.start
+        const st = Config.bogura.start, a = (st.yawDeg * Math.PI) / 180;
+        this.startPoint = { x: st.x, z: st.z, ux: Math.sin(a), uz: -Math.cos(a) };
+      }
     }
     const spawn = new THREE.Vector3(this.startPoint.x, this.world.terrain.heightAt(this.startPoint.x, this.startPoint.z) + Config.player.height / 2 + 0.1, this.startPoint.z);
     this.player = new Player(
@@ -1346,6 +1364,12 @@ export class Engine {
     this.stationSigns.update(this.camera.position.x + this.world.origin.origin.x, this.camera.position.z + this.world.origin.origin.z);
     this.roadSigns.update(this.camera.position.x + this.world.origin.origin.x, this.camera.position.z + this.world.origin.origin.z);
     this.centralPark.update(this.camera.position.x + this.world.origin.origin.x, this.camera.position.z + this.world.origin.origin.z);
+    if (this.bogAreas) {
+      const bx = this.camera.position.x + this.world.origin.origin.x, bz = this.camera.position.z + this.world.origin.origin.z;
+      this.bogAreas.update(bx, bz);
+      this.bogRoads!.update(bx, bz);
+      this.bogRail!.update(bx, bz);
+    }
     this.hkGarden.update(this.camera.position.x + this.world.origin.origin.x, this.camera.position.z + this.world.origin.origin.z);
     const board = this.trainBoard.update(px, pz);
     this.hud.setTrainBoard(board ? formatBoard(board) : null);
@@ -1884,6 +1908,9 @@ export class Engine {
     this.stationSigns.dispose();
     this.roadSigns.dispose();
     this.centralPark.dispose();
+    this.bogAreas?.dispose();
+    this.bogRoads?.dispose();
+    this.bogRail?.dispose();
     this.hkGarden.dispose();
     this.trains.dispose();
     this.trainLayer.dispose();

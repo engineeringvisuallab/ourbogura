@@ -5,6 +5,8 @@ import { Config } from '../core/Config';
 import { GrassPlacer } from '../vegetation/GrassPlacement';
 import { RockPlacer } from '../vegetation/RockPlacement';
 import { TreePlacer } from '../vegetation/TreePlacement';
+import { ensureRoads, setOsmBase } from '../bogura/OsmRoads';
+import { chunkOriginX, chunkOriginZ } from '../world/WorldGrid';
 import type { ChunkRequest, ChunkResult, GrassRequest, GrassResult, WorldDensity } from './messages';
 
 /**
@@ -50,12 +52,21 @@ function applyDensity(d: WorldDensity | undefined): void {
   maxLod = d.treeMaxLod;
 }
 
-ctx.onmessage = (e: MessageEvent<ChunkRequest | GrassRequest>) => {
+/** OUR BOGURA: the OSM road tiles a chunk / grass tile touches must be loaded before planting (trees, rocks and grass keep off the roads). */
+async function bogRoads(x0: number, z0: number, x1: number, z1: number, url: string | undefined): Promise<void> {
+  if (!Config.bogura.enabled || !url) return;
+  setOsmBase(url);
+  await ensureRoads(x0, z0, x1, z1);
+}
+
+ctx.onmessage = async (e: MessageEvent<ChunkRequest | GrassRequest>) => {
   const req = e.data;
 
   if (req.type === 'grass') {
     ensureGenerator(req.seed, req.j300 === true);
     applyDensity(req.dens);
+    const GT = Config.vegetation.grass.tile, GH = Config.world.size / 2;
+    await bogRoads(req.tx * GT - GH, req.tz * GT - GH, (req.tx + 1) * GT - GH, (req.tz + 1) * GT - GH, req.osm);
     const data = grassPlacer!.place(req.tx, req.tz, req.stride);
     const out: GrassResult = { type: 'grass', tx: req.tx, tz: req.tz, stride: req.stride, data };
     ctx.postMessage(out, [data.buffer as ArrayBuffer]);
@@ -68,6 +79,10 @@ ctx.onmessage = (e: MessageEvent<ChunkRequest | GrassRequest>) => {
   const m = buildChunkMeshData(gen, req.cx, req.cz, req.vertsPerSide, req.skirtDepth, req.lod);
 
   const withPlants = req.lod <= maxLod;
+  if (withPlants) {
+    const ox = chunkOriginX(req.cx), oz = chunkOriginZ(req.cz), S = Config.world.chunkSize;
+    await bogRoads(ox, oz, ox + S, oz + S, req.osm);
+  }
   const trees = withPlants ? treePlacer!.place(req.cx, req.cz, req.lod) : null;
   const rocks = withPlants ? rockPlacer!.place(req.cx, req.cz) : null;
 

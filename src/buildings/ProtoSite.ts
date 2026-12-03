@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 // Where the prototype building (the police station / thana) stands in the world, plus the flat building pad it needs.
 // Pure numbers + one height function (no three.js / DOM), so the terrain generator and its worker can use it safely.
 // Same idea as LibrarySite: to MOVE or RESIZE the building later, only the numbers in this file change.
@@ -20,7 +21,7 @@ export const PROTO_SIZE = { W: 54, D: 46 };
 export const PROTO_HALF = { x: 35, z: 31 };
 
 /** Centre of the compound (local origin = compound centre on the ground). The gate is on the model's local +z side, yaw turns it to face the SH-17 road. */
-export const PROTO_POS = { x: -52.1, z: 7.4, yaw: -0.651 };
+export const PROTO_POS = { x: -52.1 + Config.bogura.evcShift.x, z: 7.4 + Config.bogura.evcShift.z, yaw: -0.651 };
 
 /** Footpath from the gate to the road edge: half width and length (m) from 1 m inside the plot's gate edge to the road edge. Local +z. */
 export const PROTO_PATH = { halfWidth: 3.5, len: 11.5 };

@@ -28,6 +28,8 @@ import { FILL_PLACEMENTS } from '../buildings/PlacementsFill';
 import { BigWater } from './BigWater';
 import { RiverReconnect } from './RiverReconnect';
 import { CENTRE_ROADS } from '../roads/debug/RoadCentreData';
+import { boguraDem, boguraRiver } from '../bogura/BoguraTerrain';
+import { areaPad } from '../bogura/areas/BoguraAreas';
 import { HOUSING_STREETS } from '../roads/debug/HousingStreetData';
 
 const smoothstep = (a: number, b: number, x: number): number => {
@@ -286,6 +288,7 @@ export class TerrainGenerator {
    */
   sample(x: number, z: number, out: TerrainSample): void {
     this.sampleGround(x, z, out);
+    if (Config.bogura.enabled) { out.h = areaPad(x, z, out.h); this.roads.apply(x, z, out); return; } // OUR BOGURA: real ground + rivers + the real-area pads (no EVCity pads)
     this.residentialFlat.apply(x, z, out); // FLAT RESIDENTIAL STEP 2: before the road earthworks, so the embankments grade to the flat ground
     if (this.padsReady && this.farmPads.near(x, z)) out.h = this.farmPads.height(x, z, out.h); // agriculture areas: fully flat, also before the road earthworks
     this.roads.apply(x, z, out);
@@ -356,6 +359,7 @@ export class TerrainGenerator {
   /** Natural ground + the main island (no roads): the ground the roads are planned and cut into. */
   sampleGround(x: number, z: number, out: TerrainSample): void {
     this.sampleNatural(x, z, out);
+    if (Config.bogura.enabled) return;
     this.applyIsland(x, z, out);
     this.applySeaIslands(x, z, out);
     this.applySeaAll(x, z, out);
@@ -407,6 +411,17 @@ export class TerrainGenerator {
     out.water = NaN;
     out.fx = 0;
     out.fz = 0;
+    if (Config.bogura.enabled) {
+      // OUR BOGURA: the big rivers (Jamuna, Bangali) from the coverage raster: the bed is cut below the bank, the water stands 1 m below the bank
+      const c = boguraRiver(x, z);
+      if (c > 0.2) {
+        const bank = out.h;
+        const k = smoothstep(0.2, 0.75, c);
+        out.h = bank - 0.6 - 5.5 * k;
+        if (c > 0.3) out.water = bank - 1.0;
+      }
+      return;
+    }
     this.rivers.apply(x, z, out);
     this.lakes.apply(x, z, out);
     if (Number.isNaN(out.water) && out.h < 0.6) out.water = Config.terrain.seaLevel; // sea
@@ -420,6 +435,7 @@ export class TerrainGenerator {
 
   /** Deterministic flat zones reserved for future cities. Site 0 is always the map centre (spawn). */
   static makeSites(seed: number): CitySite[] {
+    if (Config.bogura.enabled) return []; // OUR BOGURA: no EVCity city sites (flat discs, city plan, city trees)
     const rng = mulberry32(new Seed(seed).chunkSeed(7, 7));
     const mk = (x: number, z: number): CitySite => ({
       x,
@@ -441,6 +457,7 @@ export class TerrainGenerator {
   /** Natural land only (hills, mountains, plains, cities, coast) - before rivers and lakes are carved in. */
   baseHeightAt(x: number, z: number): number {
     const n = this.noise;
+    if (Config.bogura.enabled) return boguraDem(x, z) + 0.35 * n.fbm(x * 0.02, z * 0.02, 2); // OUR BOGURA: real ground + a little micro relief
     const half = Config.world.size / 2;
 
     // Domain warping: bends all features so nothing looks grid-aligned.

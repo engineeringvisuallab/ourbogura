@@ -30,6 +30,8 @@ export interface ChunkRequest {
   dens?: WorldDensity;
   /** J9-b: the 300 ft junction switch of the main thread (Config flag or ?j300=1). The worker cannot see the page URL, so it gets the flag here. */
   j300?: boolean;
+  /** OUR BOGURA: absolute URL of the OSM road tiles (the worker cannot resolve the page's base URL). */
+  osm?: string;
 }
 
 export interface ChunkResult {
@@ -76,6 +78,8 @@ export interface GrassRequest {
   stride: number;
   dens?: WorldDensity;
   j300?: boolean;
+  /** OUR BOGURA: absolute URL of the OSM road tiles (the worker cannot resolve the page's base URL). */
+  osm?: string;
 }
 
 export interface GrassResult {

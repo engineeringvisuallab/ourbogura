@@ -88,6 +88,7 @@ export class PortFormation {
 
   /** Cut & fill, dredging and the breakwater at (x, z). */
   apply(x: number, z: number, out: TerrainSample): void {
+    if (Config.bogura.enabled) return; // OUR BOGURA: no sea port
     if (x < B.x0 || x > B.x1 || z < B.z0 || z > B.z1) return;
     const h0 = out.h;
     let h = h0;
@@ -187,6 +188,7 @@ export class PortFormation {
 
   /** Is (x, z) on the port's earthworks (decks with their slopes, breakwater, jetties) or within `margin` m of them? Trees, grass, rocks keep out. */
   inFootprint(x: number, z: number, margin: number): boolean {
+    if (Config.bogura.enabled) return false;
     if (x < B.x0 || x > B.x1 || z < B.z0 || z > B.z1) return false;
     const m = margin + 14;
     for (const p of PLATFORMS) if (x > p.x0 - m && x < p.x1 + m && z > p.z0 - m && z < p.z1 + m) return true;

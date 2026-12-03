@@ -1,3 +1,4 @@
+import { onOsmRoad } from '../bogura/OsmRoads';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
 import { hkLoopTrees, inHkGarden, inHkInfield } from '../roads/ring/HkInfieldData';
 import { hkFrame, hkRamps } from '../roads/ring/HkRamps';
@@ -104,7 +105,7 @@ export class TreePlacer {
   private forestBase(x: number, z: number): number {
     const k = 1 / V.forestScale;
     const n = this.forestNoise.fbm(x * k, z * k, 3) + this.forestNoise.noise(x / 55, z / 55) * 0.12;
-    return smooth(-0.12, 0.3, n);
+    return Config.bogura.enabled ? smooth(0.12, 0.34, n) : smooth(-0.12, 0.3, n); // OUR BOGURA: open crop land, trees in village groves (bari) only
   }
 
   /**
@@ -112,6 +113,7 @@ export class TreePlacer {
    * (the edge is made ragged by noise, so it is not a straight line). 0 everywhere else (cheap: 4 rectangle tests, noise only near a district).
    */
   denseAt(x: number, z: number): number {
+    if (Config.bogura.enabled) return 0; // OUR BOGURA: no jungle
     let best = -1e9;
     for (const r of FOREST_REGIONS) {
       const d = Math.min(x - r.minX, r.maxX - x, z - r.minZ, r.maxZ - z); // > 0 inside, < 0 outside
@@ -187,6 +189,7 @@ export class TreePlacer {
   }
 
   private nearRoad(x: number, z: number): boolean {
+    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5); // OUR BOGURA: the OSM roads + the real areas (none of the EVCity plots exist)
     // STAGE 12: nothing grows in the railway corridor (embankment / cutting slopes, viaduct footprint, railway land)
     if (this.gen.railForm.inCorridor(x, z, 3)) return true;
     if (inPark(x, z, 1)) return true; // the Central station park has its own planted trees (parkTreesInChunk)
@@ -788,6 +791,7 @@ export class TreePlacer {
       let w = 0;
       for (let i = 0; i < l.length; i += TREE_STRIDE) {
         if (farmAreaAt(ox + l[i], oz + l[i + 2], V.farmTreeClear)) continue;
+        if (Config.bogura.enabled && onOsmRoad(ox + l[i], oz + l[i + 2], 1.5)) continue; // OUR BOGURA: nothing (understory, thicket, vines ...) on a road or a real area
         if (w !== i) for (let q = 0; q < TREE_STRIDE; q++) l[w + q] = l[i + q];
         w += TREE_STRIDE;
       }

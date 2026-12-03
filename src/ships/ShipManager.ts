@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { FloatingOrigin } from '../world/FloatingOrigin';
@@ -62,6 +63,7 @@ export class ShipManager {
   private tmp = new THREE.Vector3();
 
   constructor(private readonly d: ShipManagerDeps) {
+    if (Config.bogura.enabled) return; // OUR BOGURA: no sea, no port, no ships
     // both ships start at their quay (so the player finds them there) and leave one after the other: only ONE ship may move in the shared lanes at a time
     this.addCall('container', new ContainerShipModel(SHIPS.container), containerRoute(), false);
     this.addCall('ferry', new ShipModel(SHIPS.ferry, { hollow: true }), ferryRoute(), true);

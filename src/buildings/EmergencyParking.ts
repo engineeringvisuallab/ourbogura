@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 // REAL emergency vehicles in front of the original buildings (they replace the box cars that used to be drawn inside the building models):
 //   hospital  : 2 ambulances in the emergency bay      clinic         : 1 ambulance
 //   thana     : 3 police cars (2 sedans + 1 jeep)      (every placed copy of these models, the city fill and the thana prototype included)
@@ -47,6 +48,7 @@ function spotsOf(p: { id: string; x: number; z: number; yaw: number }, out: Emer
 /** Every parked emergency vehicle of the world (call once). */
 export function emergencySpots(): EmergencySpot[] {
   const out: EmergencySpot[] = [];
+  if (Config.bogura.enabled) return out; // OUR BOGURA: the EVCity hospitals / thanas are gone
   const lists: readonly (readonly BuildingPlacement[])[] = [BUILDING_PLACEMENTS, DRAWN_FILL_PLACEMENTS];
   for (const l of lists) for (const p of l) spotsOf(p, out);
   spotsOf({ id: PROTO_MODEL_ID, x: PROTO_POS.x, z: PROTO_POS.z, yaw: PROTO_POS.yaw }, out); // the thana prototype site

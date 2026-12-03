@@ -1,4 +1,5 @@
 import { Config } from '../core/Config';
+import { BOGURA_BOX, boguraInside } from '../bogura/BoguraTerrain';
 
 /**
  * World <-> chunk grid maths.
@@ -34,6 +35,10 @@ export function chunkOriginZ(cz: number): number {
 
 /** Chunks inside the playable area plus the margin rings. */
 export function isChunkInRange(cx: number, cz: number): boolean {
+  if (Config.bogura.enabled) { // OUR BOGURA: the data box round the district (+ the margin rings)
+    return cx >= Math.floor((BOGURA_BOX.x0 + HALF) / S) - M && cx < Math.ceil((BOGURA_BOX.x1 + HALF) / S) + M
+      && cz >= Math.floor((BOGURA_BOX.z0 + HALF) / S) - M && cz < Math.ceil((BOGURA_BOX.z1 + HALF) / S) + M;
+  }
   // SEA ALL (S5-1): one big rectangle (+ the margin rings) = the old square, the south sea and the new sea round them
   const SA = Config.world.seaAll;
   if (SA.enabled && Config.world.southSea.enabled) {
@@ -64,6 +69,7 @@ function playRects(margin: number): [number, number, number, number][] {
 
 /** True if (x, z) is inside the playable area (shrunk by `margin` m). */
 export function insidePlayable(x: number, z: number, margin = 0): boolean {
+  if (Config.bogura.enabled) return boguraInside(x, z) >= margin; // OUR BOGURA: inside the district boundary
   for (const [x0, x1, z0, z1] of playRects(margin)) if (x >= x0 && x <= x1 && z >= z0 && z <= z1) return true;
   return false;
 }
@@ -73,6 +79,16 @@ export function playableOvershoot(x: number, z: number, margin = 0, out: { x: nu
   let best = Infinity;
   out.x = 0;
   out.z = 0;
+  if (Config.bogura.enabled) {
+    // OUR BOGURA: outside the district boundary: the overshoot points down the slope of the signed distance (out of the district)
+    const d = boguraInside(x, z) - margin;
+    if (d >= 0) return out;
+    const gx = boguraInside(x + 50, z) - boguraInside(x - 50, z), gz = boguraInside(x, z + 50) - boguraInside(x, z - 50);
+    const g = Math.hypot(gx, gz) || 1;
+    out.x = (gx / g) * d;
+    out.z = (gz / g) * d;
+    return out;
+  }
   for (const [x0, x1, z0, z1] of playRects(margin)) {
     const ox = x < x0 ? x - x0 : x > x1 ? x - x1 : 0;
     const oz = z < z0 ? z - z0 : z > z1 ? z - z1 : 0;
@@ -85,10 +101,10 @@ export function playableOvershoot(x: number, z: number, margin = 0, out: { x: nu
 /** Bounding box of the playable area. */
 const seaAllOn = (): boolean => Config.world.seaAll.enabled && Config.world.southSea.enabled;
 export const PLAY_BOX = {
-  get x0(): number { return seaAllOn() ? Config.world.seaAll.x0 : Config.world.southSea.enabled ? Math.min(-HALF, Config.world.southSea.x0) : -HALF; },
-  get x1(): number { return seaAllOn() ? Config.world.seaAll.x1 : Config.world.southSea.enabled ? Math.max(HALF, Config.world.southSea.x1) : HALF; },
-  get z0(): number { return seaAllOn() ? Config.world.seaAll.z0 : -HALF; },
-  get z1(): number { return seaAllOn() ? Config.world.seaAll.z1 : Config.world.southSea.enabled ? Math.max(HALF, Config.world.southSea.z1) : HALF; },
+  get x0(): number { if (Config.bogura.enabled) return BOGURA_BOX.x0; return seaAllOn() ? Config.world.seaAll.x0 : Config.world.southSea.enabled ? Math.min(-HALF, Config.world.southSea.x0) : -HALF; },
+  get x1(): number { if (Config.bogura.enabled) return BOGURA_BOX.x1; return seaAllOn() ? Config.world.seaAll.x1 : Config.world.southSea.enabled ? Math.max(HALF, Config.world.southSea.x1) : HALF; },
+  get z0(): number { if (Config.bogura.enabled) return BOGURA_BOX.z0; return seaAllOn() ? Config.world.seaAll.z0 : -HALF; },
+  get z1(): number { if (Config.bogura.enabled) return BOGURA_BOX.z1; return seaAllOn() ? Config.world.seaAll.z1 : Config.world.southSea.enabled ? Math.max(HALF, Config.world.southSea.z1) : HALF; },
 };
 
 /** Horizontal distance from a point to the nearest edge of a chunk (0 if inside). */

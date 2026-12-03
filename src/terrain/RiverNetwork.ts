@@ -107,6 +107,7 @@ export class RiverNetwork {
   private cells: number[][] = [];
 
   constructor(base: (x: number, z: number) => number) {
+    if (Config.bogura.enabled) return; // OUR BOGURA: the real rivers come from the data (src/bogura), no routed rivers
     const R = Config.terrain.river;
     const C = R.gridStep;
     const extent = (Config.world.size / 2 + Config.world.chunkMargin * Config.world.chunkSize + 240) * 2;

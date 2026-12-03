@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 // STAGE B: where an airport stands in the world, plus the level pad it needs.
 // Pure numbers + one height function (no three.js / DOM), so the terrain generator and its worker can use it safely.
 // Only the land the airport really needs is levelled: the module's own pad (runway, taxiway, apron, terminal, hangars, fence) + a soft skirt.
@@ -23,14 +24,14 @@ export interface AirportDef {
 }
 
 /** The old airport: runway centre, heading 0 = runway runs west-east, terminal + parking on the SOUTH side (towards the railway station). */
-export const AIRPORT_POS = { cx: 2500, cz: -4000, heading: 0, seed: 1 };
+export const AIRPORT_POS = { cx: 2500 + Config.bogura.evcShift.x, cz: -4000 + Config.bogura.evcShift.z, heading: 0, seed: 1 };
 export const OLD_AIRPORT_DEF: AirportDef = { ...AIRPORT_POS, blend: 60, minFloor: null, causeway: 0, causewayBlend: 30, military: false };
 
 /**
  * The SEA AIRPORT: reclaimed land in the sea just south of the south coast, between the island and the seaport (~3.7 km from the city centre).
  * Heading PI: the runway still runs west-east but the terminal, parking and causeway road face NORTH, towards the shore.
  */
-export const SEA_AIRPORT_POS = { cx: 180, cz: 3670, heading: Math.PI, seed: 2 };
+export const SEA_AIRPORT_POS = { cx: 180 + Config.bogura.evcShift.x, cz: 3670 + Config.bogura.evcShift.z, heading: Math.PI, seed: 2 };
 /** Height (m above sea level) of the reclaimed platform and its causeway. */
 export const SEA_AIRPORT_FLOOR = 5;
 export const SEA_AIRPORT_DEF: AirportDef = { ...SEA_AIRPORT_POS, blend: 80, minFloor: SEA_AIRPORT_FLOOR, causeway: 250, causewayBlend: 30, military: true };

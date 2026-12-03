@@ -57,6 +57,7 @@ export class HorizonSea {
     this.mesh.name = 'HorizonSea';
     this.mesh.renderOrder = 1;
     this.mesh.frustumCulled = false;
+    this.mesh.visible = !Config.bogura.enabled; // OUR BOGURA: no sea round the map
   }
 
   dispose(): void {

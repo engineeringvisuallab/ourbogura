@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 // City Mall (10 floors, 50 m glass building that fills the whole outline, 100 m round atrium in the middle, glass dome on top) inside the open world.
 //  - the building (MallBuilder) stands at MALL_POS on a flat pad (terrain.mall), always there when the game starts
 //  - Rapier colliders: the always-on ones (glass wall, floors, roof, stair / lift cores) + the per-floor ones (columns, atrium rail) which only exist for the floor(s) the player is on (STEP R1)
@@ -129,7 +130,7 @@ export class MallManager {
     b.className = 'evmall-banner';
     b.innerHTML = '<span style="font-size:22px">🛍️</span><span><b>City Mall</b> সামনেই — ১০ তলা কাচের মল, মাঝখানে ১০০ মি. আট্রিয়াম! পূর্ব ও পশ্চিম দুই পাশে লিফট ও সিঁড়ি, রাস্তার দিকে দুটো দরজা</span>';
     d.container.appendChild(b);
-    this.bannerTimer = 14;
+    this.bannerTimer = Config.bogura.enabled ? 0 : 14; // OUR BOGURA: the mall is not at the start any more
   }
 
   /** Fixed Rapier body in floating-origin local coordinates (PhysicsWorld shifts it when the origin moves). */

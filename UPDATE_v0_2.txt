@@ -1,0 +1,9 @@
+Our Bogura v0.2 update (on top of ourbogura_v0_1)
+
+Copy everything in this zip over your ourbogura folder (same paths). Files to delete: none.
+
+New:
+  src/bogura/            real district terrain data, OSM road index + road layer, railway layer, areas (Banani mor)
+  public/data/osm-roads/ the district's OSM roads in 5 km tiles (loaded near the player)
+  tools/                 the scripts that made the data (need Bogura_v0_1 data / the satellite image, kept OUTSIDE the game folder)
+Changed: 28 files in src/ (Config, Engine, terrain, world grid, vegetation, worker, and the EVCity sites switched off or moved aside).

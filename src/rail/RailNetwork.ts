@@ -267,6 +267,7 @@ export class RailNetwork {
   constructor(private terrain: RailTerrain) {
     this.sc = terrain.makeSample();
     this.ctx = new RailContext(terrain);
+    if (Config.bogura.enabled) return; // OUR BOGURA: no railway yet (the real Bogura line comes later)
     this.buildGrid();
     this.placeStations();
     this.indexRoads();

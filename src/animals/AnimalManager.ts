@@ -99,7 +99,7 @@ const POND_FISH: PondFish[] = [
 ];
 const POND_FISH_W = POND_FISH.reduce((a, f) => a + f.w, 0);
 const WORLD_LIMIT = 4700;
-const SAFARI = { x: 3000, z: 1900, r: 800 };
+const SAFARI = { x: 3000 + Config.bogura.evcShift.x, z: 1900 + Config.bogura.evcShift.z, r: 800 };
 /** Real village houses (Placements.ts): the village animals live around them. */
 const VILLAGE_HOUSES = new Set(['mud-hut', 'bamboo-hut', 'house-tin', 'house-semi-pucca', 'village-bazaar']);
 

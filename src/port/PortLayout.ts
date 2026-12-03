@@ -115,6 +115,7 @@ export class PortLayout {
   private seq = 0;
 
   constructor() {
+    if (Config.bogura.enabled) return; // OUR BOGURA: no sea port
     this.quays();
     this.surfaces();
     this.containerTerminal();

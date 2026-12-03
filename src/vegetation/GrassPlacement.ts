@@ -1,3 +1,4 @@
+import { onOsmRoad } from '../bogura/OsmRoads';
 import { Config } from '../core/Config';
 import type { CityPlan } from '../city/CityPlan';
 import type { TerrainGenerator } from '../terrain/TerrainGenerator';
@@ -77,6 +78,7 @@ export class GrassPlacer {
 
   /** True on roads, rail, ports, airports and every plot / pad / field where no grass may grow (the same list for tufts and clumps). */
   private blocked(x: number, z: number): boolean {
+    if (Config.bogura.enabled && onOsmRoad(x, z, 0.6)) return true; // OUR BOGURA: the OSM roads + the real areas
     this.gen.roads.vegMaskAt(x, z, 1, this.mask); // J9-d: + the 300 ft junction ground (switch ON)
     if (this.mask[1] > 0.01) return true;
     if (this.gen.railForm.inCorridor(x, z, 0)) return true;

@@ -4,6 +4,11 @@ import type { ChunkRequest, ChunkResult, GrassRequest, GrassResult, WorldDensity
 import { chunkKey } from './WorldGrid';
 import { j300Active } from '../roads/junction/J300Switch';
 
+/** OUR BOGURA: absolute URL of the OSM road tiles for the workers (undefined when the Bogura map is off). */
+function osmUrl(): string | undefined {
+  return Config.bogura.enabled ? new URL(`${import.meta.env.BASE_URL}data/osm-roads/`, location.href).href : undefined;
+}
+
 export interface IChunkLoader {
   request(cx: number, cz: number, lod: number): Promise<ChunkResult>;
   dispose(): void;
@@ -64,6 +69,7 @@ export class ChunkLoader implements IChunkLoader {
         skirtDepth: Config.terrain.skirtDepth[lod],
         dens: density(),
         j300: j300Active(),
+        osm: osmUrl(),
       };
       this.workers[this.next++ % this.workers.length].postMessage(msg);
     });
@@ -74,7 +80,7 @@ export class ChunkLoader implements IChunkLoader {
     const id = `${tx},${tz},${stride}`;
     return new Promise<GrassResult>((resolve, reject) => {
       this.grassPending.set(id, { resolve, reject });
-      const msg: GrassRequest = { type: 'grass', tx, tz, seed: this.seed, stride, dens: density(), j300: j300Active() };
+      const msg: GrassRequest = { type: 'grass', tx, tz, seed: this.seed, stride, dens: density(), j300: j300Active(), osm: osmUrl() };
       this.workers[this.next++ % this.workers.length].postMessage(msg);
     });
   }

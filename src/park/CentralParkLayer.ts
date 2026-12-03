@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 import * as THREE from 'three';
 import { BED_FLOWERS, PARK, bedFrame, parkBenches, parkLamps } from './CentralPark';
 
@@ -73,6 +74,7 @@ export class CentralParkLayer {
 
   constructor(root: THREE.Object3D, private groundAt: (x: number, z: number) => number) {
     this.group.name = 'central-park';
+    if (Config.bogura.enabled) return; // OUR BOGURA: no EVCity Central station park
     const paving = new Soup();
     const stone = new Soup();
     const soil = new Soup();

@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 // POSITIONS of every building model (src/buildings/models) in the open world. POSITION ONLY: no terrain pad, no collision yet;
 // the surface merge (flat pad, blend, colliders) comes later. The police station has its own full prototype in ProtoSite.ts.
 // Pure numbers (no three.js / DOM), so vegetation and street planning can use it too.
@@ -80,7 +81,7 @@ const HAND_PLACEMENTS: readonly BuildingPlacement[] = [
 ];
 
 /** The hand placed buildings + (STEP 3, Config.city.plots) the buildings that stand in the city plots; the old hospital that the plot hospital replaces is dropped. */
-export const BUILDING_PLACEMENTS: readonly BuildingPlacement[] = ALL_PLOT_BUILDINGS.length === 0
+export const BUILDING_PLACEMENTS: readonly BuildingPlacement[] = Config.bogura.enabled ? [] : ALL_PLOT_BUILDINGS.length === 0
   ? HAND_PLACEMENTS
   : [...HAND_PLACEMENTS.filter((p) => !PLOT_HAND_REPLACES.some((r) => p.id === r.id && p.x === r.x && p.z === r.z)), ...ALL_PLOT_BUILDINGS];
 

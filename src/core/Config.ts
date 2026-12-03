@@ -2,10 +2,25 @@
  * Central configuration. Every magic number lives here.
  * Units: metres, seconds.
  */
+/** OUR BOGURA: true = the real Bogura district (src/bogura): DEM ground, big rivers, the district boundary; the EVCity map (hills, sea, roads, rail, port, sites) is off. */
+const BOGURA = true as boolean;
+
 export const Config = {
+  /** OUR BOGURA (src/bogura). `start` = where the player starts (game metres: x = UTM45N easting - 740000, z = 2746000 - northing), `yawDeg` = the way the player looks (0 = north, 90 = east). */
+  bogura: {
+    enabled: BOGURA,
+    start: { x: 476, z: -667, yawDeg: 127 },
+    /** the parked start fleet: row origin + nose yaw (0 = nose to the south): on the paved strip north-west of Banani mor */
+    fleet: { x: 461, z: -671, yaw: 0 },
+    /**
+     * The EVCity places that are kept for now (City Mall, City Library, the thana prototype, both airports with the planes, the army camp, the safari park) are moved
+     * TOGETHER by this vector (m) to open land ~22 km west of Bogura town, so they keep their layout and stay out of the town. The real ones replace them later.
+     */
+    evcShift: { x: BOGURA ? -22_000 : 0, z: 0 },
+  },
   world: {
-    /** World is exactly 10 km x 10 km (the playable area). */
-    size: 10_000,
+    /** EVCity: 10 km x 10 km. OUR BOGURA: one 90 km square round the whole district (the boundary is the real limit). */
+    size: BOGURA ? 90_000 : 10_000,
     /** One chunk = 500 m x 500 m -> exactly 20 x 20 chunks. */
     chunkSize: 500,
     /** Extra chunk rings rendered outside the playable area so the edge is never a visible void. */
@@ -16,13 +31,13 @@ export const Config = {
      * SOUTH SEA (2026-11-30, HANDOFF_SEA_SOUTH_BN.md): the world grows 10 km to the south. A full sea of 10 km x 10 km (x -5000..5000, z 5000..15000), so the whole game is 10 km east-west x 20 km north-south
      * with real-shaped islands (src/terrain/SeaIslands.ts). enabled = false -> exactly the old 10 km x 10 km world (no islands, old bounds).
      */
-    southSea: { enabled: true as boolean, x0: -5_000, x1: 5_000, z0: 5_000, z1: 15_000 },
+    southSea: { enabled: !BOGURA, x0: -5_000, x1: 5_000, z0: 5_000, z1: 15_000 },
     /**
      * SEA ALL (2026-11-30, HANDOFF_SEA_ALL_BN.md, step S5-1): 5 km of NEW SEA on every side of the map: the whole game = x x0..x1, z z0..z1 (20 km x 30 km).
      * The old land square (x, z -5000..5000), the rivers, roads and the south sea (southSea above) stay exactly as they were: the new layer (src/terrain/SeaAll.ts) only changes the ground OUTSIDE them.
      * `blend` = metres over which the old mountain rim / sea floor slopes down to `flatFloor` (m, S5-1: flat deep sea). S5-2: `seabed` = true -> the floor outside is the real seabed (SeaAll.ts seabedHeight: shelf, bank, ridge, trench, sandbar), false -> the flat floor. enabled = false (or southSea.enabled = false) -> the old world exactly.
      */
-    seaAll: { enabled: true as boolean, x0: -10_000, x1: 10_000, z0: -10_000, z1: 20_000, blend: 700, flatFloor: -80, seabed: true as boolean, islands: true as boolean },
+    seaAll: { enabled: !BOGURA, x0: -10_000, x1: 10_000, z0: -10_000, z1: 20_000, blend: 700, flatFloor: -80, seabed: true as boolean, islands: true as boolean },
     /** THE WALL (S5-4): nothing goes above this height (m): helicopter, flying car, free camera. The side wall is the whole map (seaAll bounds), see src/world/MapLimit.ts. */
     maxAltitude: 1500,
   },
@@ -67,9 +82,9 @@ export const Config = {
       accThreshold: 450,
       /** A river never cuts a gorge deeper than this (m); deeper -> river ends in a pond. */
       maxCut: 22,
-      maxLakes: 3,
+      maxLakes: BOGURA ? 0 : 3,
       /** RIVER STEP R2b (src/terrain/RiverReconnect.ts): the main river was BURIED under level pads (airport, farm fields) in four stretches; a late layer re-cuts the same channel through them. enabled = false -> the old world. `buriedBy` = pad higher than the river ground by this (m) counts as buried, `margin` = extra length (m) cut before / after, `wall` = gorge wall slope (m per m), `maxWall` = widest wall (m) the layer looks at, `minWaterLevel` = below this (sea mouth) nothing is done. */
-      reconnect: { enabled: true as boolean, buriedBy: 1.5, margin: 60, wall: 0.5, maxWall: 90, minWaterLevel: 1.5 },
+      reconnect: { enabled: !BOGURA, buriedBy: 1.5, margin: 60, wall: 0.5, maxWall: 90, minWaterLevel: 1.5 },
     },
     /**
      * BIG WATER (2026-11-30, src/terrain/BigWater.ts): wider rivers + the middle hill lake, a LATE terrain layer (no road / rail / pad / building moves).
@@ -79,7 +94,7 @@ export const Config = {
      * hill: the lake that replaces the middle hill: water `level` (m), bowl `depth` (m), rock `wall` width (m) from the shore up to the natural hill.
      */
     bigWater: {
-      enabled: true as boolean,
+      enabled: !BOGURA,
       river: { factor: 4.5, add: 15, maxHalfWidth: 170, relief: 20, bankMargin: 25, minExcess: 3, taper: 1.0, bank: 22, deeper: 0.02, maxDeeper: 3, minWaterLevel: 1.5, maxZ: 2600, boostMargin: 8, boostTaper: 3 },
       hill: { level: 54, depth: 14, wall: 70 },
       /** RIVER STEP R3: the lake inside the NORTH hill (peak 348 m, x -1000, z -3540), outline NORTH_LAKE_POLY in BigWater.ts. enabled = false -> no north lake. */
@@ -102,22 +117,22 @@ export const Config = {
      */
     activeTier: 0 as 0 | 1 | 2 | 3 | 4, // 0 = NO roads at all (roads removed; set 1-4 again when the new road design is ready)
     /** ROADS STEP 5.1: the new 8-lane ring road (M8, roads/ring/RingRoad.ts). Works with activeTier 0. `step` = distance between centreline points (m). enabled = false: no ring. */
-    ring: { enabled: true as boolean, step: 8 },
+    ring: { enabled: !BOGURA, step: 8 },
     /** ROAD SIGN BOARDS (HANDOFF_ROAD_DESIGN.md section 23): overhead sign gantries (src/signs/RoadSignLayer.ts, data src/signs/RoadSignData.ts made by scripts/gen-road-signs.ts). enabled = false: none. */
-    signs: { enabled: true as boolean },
+    signs: { enabled: !BOGURA },
     /** ROADS STEP 9.2: interchange J1 (stack, 4 level, src/interchange/m8). OFF until the outward M8 roads fix its place (6.3); x, z = world position of the crossing, y = height of road A, yaw = turn of road A. Terrain is not carved under it yet. */
     interchangeJ1: { enabled: false as boolean, x: 0, z: 0, y: 0, yaw: 0 },
     /** STEP J1-e1: the GROUND-LEVEL J1 (src/roads/junction): x, z = centre, yawDeg = turn of the N axis, y, a, b = pad plane (J1-g3 fit over the open star, docs/j1g3_pad.json; old J1-c1 fit is docs/j1c1.json), rCore = half size of the flat square (= J1_SA 100 m), emb = skirt (m, 30: arm fill up to 5.2 m needs a skirt of at least 24 m for slope 1:3). enabled = false: no J1, no terrain change. */
-    junctionJ1: { enabled: true as boolean, x: -87, z: -277, yawDeg: 37.5, y: 18.213952768488063, a: -0.0007693744942258208, b: 0.003387472903877177, rCore: 100, emb: 30 },
+    junctionJ1: { enabled: !BOGURA, x: -87, z: -277, yawDeg: 37.5, y: 18.213952768488063, a: -0.0007693744942258208, b: 0.003387472903877177, rCore: 100, emb: 30 },
     /** STEP J1-e2: the four M8 arms of J1 (src/roads/junction/J1ArmData.ts, made by tools/j1-arm-data.py) from s = 315 m to the T on the ring, as game roads J1-N / J1-E / J1-S / J1-W with their structures. false = no arm roads. */
-    junctionJ1Arms: { enabled: true as boolean },
+    junctionJ1Arms: { enabled: !BOGURA },
     /**
      * AUTO CONNECT AT GRADE, A-5 (HANDOFF_ROAD_DESIGN.md 24.12): pad mesh (asphalt, kerbs, island, stop line, zebra) + terrain carve for the junctions listed in `ids`
      * (src/roads/JunctionAuto*.ts). OFF = the game is exactly as before (no pad, no carve, no mesh). ON: only the listed ids, and only those whose checks all PASS are built.
      */
     /** STEP 4b-2: the U-turn units of the R4 divided arterial (2 U-turns with a wide median between, UTurnUnits.ts) drawn as auto pads. Needs autoJunction.enabled. false = no unit. */
     uturnUnit: {
-      enabled: true as boolean,
+      enabled: !BOGURA,
       /** STEP 4c: AI cars turn round in the units. enabled = false: cars drive through (on the shifted lanes) and never turn. */
       ai: {
         enabled: true as boolean,
@@ -129,28 +144,28 @@ export const Config = {
         kinds: ['sedan', 'jeep', 'pickup'] as string[], maxOuterR: 7.6,
       },
     },
-    autoJunction: { enabled: true as boolean, /** A-5c: with the flag ON, cut the old road ribbon inside the pads (segments with both points inside a pad outline get no ribbon). false = keep the ribbon under the pad (A-5b look). */ trimRibbon: true as boolean, /** A-6 step 2: the AI traffic / route planner treats the auto T pads as junctions (cars turn there; pad numbers = net.pads.length + auto pad index). Roundabouts are NOT included yet (A-6 step 3). Only works when enabled is true. false = cars ignore the auto pads as before. */ traffic: true as boolean, /** STEP 1 (2026-11-27): true = build EVERY registry T / roundabout whose checks all PASS (the hand-picked ids below went stale when the road numbering changed: only 2 of 15 still built). false = only the ids list. */ all: true as boolean, /** STEP 2b/2c (2026-11-27): junctions the geometry checks pass but the mesh check (scripts/junction-auto-mesh-check.ts) or the traffic check (junction-auto-graph-check.ts) FAILs. Key = the leg road names sorted, joined by '|'. 2c: the banking problem is fixed in JunctionAutoTerrain.level, so 8 of the first 13 left this list; JN020 stays (mesh over 20000 triangles), 6 stay for the AI traffic step (route jump about 10 m over the wide divided road). */ deny: ['R2-75|R6-15|R6-15', 'SH-1+2|SH-1+2|SH-3', 'CRR-WNW-b|CRR-WNW-b|SH-4', 'R2-28|R4-20|R4-20', 'CRR-E1-a|R2-28|R2-28', 'R2-30|R4-20|R4-20', 'R2-18|R4-12|R4-12'] as string[], ids: ['JN163', 'JN033', 'JN028', 'JN037', 'JN043', 'JN056', 'JN059', 'JN060', 'JN064', 'JN073', 'JN076', 'JN083', 'JN124', 'JN147', 'JN165'] as string[] },
+    autoJunction: { enabled: !BOGURA, /** A-5c: with the flag ON, cut the old road ribbon inside the pads (segments with both points inside a pad outline get no ribbon). false = keep the ribbon under the pad (A-5b look). */ trimRibbon: true as boolean, /** A-6 step 2: the AI traffic / route planner treats the auto T pads as junctions (cars turn there; pad numbers = net.pads.length + auto pad index). Roundabouts are NOT included yet (A-6 step 3). Only works when enabled is true. false = cars ignore the auto pads as before. */ traffic: true as boolean, /** STEP 1 (2026-11-27): true = build EVERY registry T / roundabout whose checks all PASS (the hand-picked ids below went stale when the road numbering changed: only 2 of 15 still built). false = only the ids list. */ all: true as boolean, /** STEP 2b/2c (2026-11-27): junctions the geometry checks pass but the mesh check (scripts/junction-auto-mesh-check.ts) or the traffic check (junction-auto-graph-check.ts) FAILs. Key = the leg road names sorted, joined by '|'. 2c: the banking problem is fixed in JunctionAutoTerrain.level, so 8 of the first 13 left this list; JN020 stays (mesh over 20000 triangles), 6 stay for the AI traffic step (route jump about 10 m over the wide divided road). */ deny: ['R2-75|R6-15|R6-15', 'SH-1+2|SH-1+2|SH-3', 'CRR-WNW-b|CRR-WNW-b|SH-4', 'R2-28|R4-20|R4-20', 'CRR-E1-a|R2-28|R2-28', 'R2-30|R4-20|R4-20', 'R2-18|R4-12|R4-12'] as string[], ids: ['JN163', 'JN033', 'JN028', 'JN037', 'JN043', 'JN056', 'JN059', 'JN060', 'JN064', 'JN073', 'JN076', 'JN083', 'JN124', 'JN147', 'JN165'] as string[] },
     /** RT-E ramp bridges M3 / M4 + arm viaduct widening (RE-9). ON (RE-9): set false to hide it. */
-    junctionRte: { enabled: true as boolean },
+    junctionRte: { enabled: !BOGURA },
     /** J7-C: the 300 ft junction (Purbachal style) solid preview mesh (J300Layer). Default OFF. Look without editing: open the game with ?j300=1. Junction centre world (-1659.9, -2410.4), deck 35.3 m. */
-    junctionJ300: { enabled: ((): boolean => { try { return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('j300') === '0'); } catch { return true; } })() as boolean }, // 2026-11-25 (user): ON by default on the main link; add ?j300=0 to see the old roads (kill switch)
+    junctionJ300: { enabled: !BOGURA && ((): boolean => { try { return !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('j300') === '0'); } catch { return true; } })() as boolean }, // 2026-11-25 (user): ON by default on the main link; add ?j300=0 to see the old roads (kill switch)
     /** RING U-TURN (Step 5, 2026-11-29): lane-drop U-turn units on the 8-lane ring M8 as flat decals (RingUTurnLayer, no change of the ring itself). Default OFF. Look without editing: open the game with ?ringuturn=1. stations = metres along M8 (docs/RING_UTURN_d.txt: X -2580.7 Z -287.5 / X 806.0 Z -3802.4 / X 1875.0 Z 1674.1). */
     ringUTurn: { enabled: false as boolean, stations: [4800, 10410, 17350] as number[],
       /** RING U-TURN Step 6 (values ASSUMED): AI cars (cars / pickups, kerb-lane drivers only) that turn round in a ring unit. The driver decides decideDist m before the turn start (the route is built 100+ m ahead of the car, so about 500 m for the car), moves into the inner lane with a smooth S-shaped drift over 70 % of the distance left (the linear 0.45 m / 5 m drift of the R4 unit makes a kink at 36 m/s that the curvature rule turns into a dip to 11 m/s), brakes at `decel` m/s2 down to turnSpeed (the 6.4 m path allows 3.0 m/s = 11 km/h). Only while the ring switch is on. */
       ai: { enabled: true as boolean, chanceMin: 0.03, chanceMax: 0.06, decideDist: 400, minDist: 360, decel: 1.8, turnSpeed: 3.0 } },
     /** RE-9 ground-level slip lanes RTE-A2S / RTE-S2A as one-way ramp roads (outside the arm viaduct window). */
-    junctionRteLanes: { enabled: true as boolean },
+    junctionRteLanes: { enabled: !BOGURA },
     /** RE-9 (user 2026-11-22: 'bridge remove, ground e road'): the J1-E arm viaduct at stem d 160..271 (2 .. 5 m above a shallow dip) becomes a normal road on an embankment; the road profile is NOT changed. false = old viaduct. */
-    junctionRteArmGround: { enabled: true as boolean },
+    junctionRteArmGround: { enabled: !BOGURA },
     /** STEP 5 (user 2026-11-22): the viaduct wedge / wing strips beside the J1-E arm (RteMesh, old design with long added stem lanes that are not built any more). false (default) = not drawn, only the ramp bridges M3 / M4. true = old look. */
     junctionRteWedges: { enabled: false as boolean },
     /** RT-E guardrail (user 2026-11-23: 'connection road gula er 2 pase railing'): W-beam rail on both sides of the ground connection roads (slips RTE-A2S / S2A, tails RTE-TAIL-*). postStep m between posts, height m, slipEndGap m free at each slip end, mergeMargin m free before the AUTO MERGE zone of a tail. enabled false = no rail. */
-    junctionRteRails: { enabled: true as boolean, postStep: 4, height: 0.75, slipEndGap: 12, mergeMargin: 6 },
+    junctionRteRails: { enabled: !BOGURA, postStep: 4, height: 0.75, slipEndGap: 12, mergeMargin: 6 },
     /** RT-E AI traffic (user 2026-11-23: 'traffic AI set koro'): cars use the four movements of the interchange (RteLink): exitChance = share of ring cars that leave by M3 (ring B) / A2S (ring A), m4Chance = share of arm cars (towards the ring) that take the flyover M4; the others take the slip S2A. enabled false = old T stand-in. */
-    junctionRteTraffic: { enabled: true as boolean, exitChance: 0.3, m4Chance: 0.5, flyoverMs: 13, slipMs: 10.5 },
+    junctionRteTraffic: { enabled: !BOGURA, exitChance: 0.3, m4Chance: 0.5, flyoverMs: 13, slipMs: 10.5 },
     /** HK-11b: AI through the Hatikamrul interchange (src/traffic/HkLink.ts). Needs hatikamrul.enabled. Every arm / link car leaves at the C-D tip: weights = share of the 3 movements (sum 1); ring cars take an exit with exitChance. */
-    junctionJ300Traffic: { enabled: true as boolean, exitChance: 0.12, weights: { 'R6>R4': 0.5, 'R6>Eo': 0.25, 'R6>Wo': 0.25, 'R4>R6': 0.5, 'R4>Eo': 0.25, 'R4>Wo': 0.25, 'Ei>R6': 0.5, 'Ei>R4': 0.5, 'Wi>R6': 0.5, 'Wi>R4': 0.5 } as Record<string, number> }, // J10: AI paths through the 300 ft junction (J300Link); only with the J300 switch ON
-    hkTraffic: { enabled: true as boolean, exitChance: 0.15, rampMs: 12, weights: { A2E: 0.25, A2W: 0.25, A2L: 0.5, L2W: 0.25, L2E: 0.25, L2A: 0.5 } as Record<string, number> },
+    junctionJ300Traffic: { enabled: !BOGURA, exitChance: 0.12, weights: { 'R6>R4': 0.5, 'R6>Eo': 0.25, 'R6>Wo': 0.25, 'R4>R6': 0.5, 'R4>Eo': 0.25, 'R4>Wo': 0.25, 'Ei>R6': 0.5, 'Ei>R4': 0.5, 'Wi>R6': 0.5, 'Wi>R4': 0.5 } as Record<string, number> }, // J10: AI paths through the 300 ft junction (J300Link); only with the J300 switch ON
+    hkTraffic: { enabled: !BOGURA, exitChance: 0.15, rampMs: 12, weights: { A2E: 0.25, A2W: 0.25, A2L: 0.5, L2W: 0.25, L2E: 0.25, L2A: 0.5 } as Record<string, number> },
     /** AI END LINKS (user 2026-11-23: 'sob junction diye car'): a road END that lies on / beside another road (T or continuation, no pad) is a junction for the AI: cars at that end turn onto the other road (both ways), cars on the other road turn into it with pTurnIn (pTurnInHighway on a big freeway). maxGap m = how far the end may be from the other road, maxAngleDeg = the other road must lie ahead of the end within this angle, levelDiff m = max level difference. enabled false = old behaviour (cars stop at such an end). */
     aiEndLinks: { enabled: true as boolean, maxGap: 25, maxAngleDeg: 70, levelDiff: 3, pTurnIn: 0.15, pTurnInHighway: 0.05 },
     /** AI CROSS LINKS (H3, user 2026-11-23): two roads that cross at the same level in the middle of both (no pad, no end link within 30 m): a car coming to the crossing sometimes turns onto the other road (either way). pTurn per crossing, pTurnHighway on a big freeway, levelDiff m = max level difference at the crossing. Give-way is NOT part of this (H3b). enabled false = cars only drive straight over such a crossing. */
@@ -166,25 +181,25 @@ export const Config = {
     autoMerge: { enabled: true as boolean, length: 30, maxGap: 1.2, maxAngleDeg: 25, fillSlope: 3, cutSlope: 2, levelFree: 0.3, lateralGrade: 0.3 },
     /** STEP 17.1g-a: the island link M6-1 (6-lane, src/roads/island/IslandLinkData.ts, made by tools/island-link-data.py, deck option A of 17.1d) from the ring S node to the island centre, as game road 'M6-1' with its structure range. enabled = false: no island link.
      *  bridgeDeck = true (17.1g-b): the strait structure (mainland viaduct + bridge + island viaduct, s 489-873) has its plain girder mesh (RingBridgeGeometry.straitGirder, listed last in ringStructures()) and the ribbon is drawn on it. false = deck mesh off and the ribbon held back on the inner part (the old 17.1g-a state, only for checks). */
-    islandLink: { enabled: true as boolean, bridgeDeck: true as boolean },
+    islandLink: { enabled: !BOGURA, bridgeDeck: true as boolean },
     /** STEP G6: the R6 (6-lane) roads from the G5 line set (src/roads/r6/R6LineData.ts, made by scripts/r6-export-line.ts), added together with the J1 arms and the island link (after the railway plan). First road: R6-2 (L65, south, 1.97 km, both ends free). false = none. */
-    r6Roads: { enabled: true as boolean },
+    r6Roads: { enabled: !BOGURA },
     /** STEP B7a-2 (21.6 build): the 7 NEW R6 lines R6-9 .. R6-15 (src/roads/r6/R6NewLineData.ts, made by scripts/centre-r6-export.ts, 21.45) as game roads, same section / speed / daylight as r6Roads. DEFAULT FALSE: the lines have free ends, no junction nodes and no structures yet (21.7 / 21.8), so they cross other roads without a junction. true only for a look in the game, never as the shipped state. */
-    r6New: { enabled: true as boolean },
+    r6New: { enabled: !BOGURA },
     /** STEP B7-3 (21.6 build, batch R4-a): the R4 lines of batches R4-a (R4-1 .. R4-8, R4-10, R4-11) and R4-b (R4-14 .. R4-18, R4-22, R4-25 .. R4-28) (src/roads/r4/R4NewLineData.ts, made by scripts/centre-r4-export.ts) as game roads, 4 lanes divided, V60, grade <= 6 %. Ends are free (no junction mouth, no structure yet, 21.61). false = none. */
-    r4New: { enabled: true as boolean },
+    r4New: { enabled: !BOGURA },
     /** STEP B7-4 (21.6 build, batch R2-a): the R2 lines of batches R2-a (R2-12 .. R2-18, R2-44, R2-63, R2-65) R2-b (R2-21 .. R2-30) and R2-c (R2-31, 32, 38, 39, 41, 46, 48, 49, 50, 66) and R2-d (R2-20, 34 .. 37 and 40 / 42 split at nodes, 45, 69, 75, 77) (src/roads/r2/R2NewLineData.ts, made by scripts/centre-r2-export.ts) as game roads, 2 lanes undivided, V40, grade <= 8 %. Ends are free (no junction mouth, no structure yet, 21.61). false = none. */
-    r2New: { enabled: true as boolean },
+    r2New: { enabled: !BOGURA },
     /** STEP CRR-5b: the 5 rail-corridor roads (4 lanes, pier row = median 6.4 m, 22.4 m wide; centreline = fixed data src/roads/crr/CorridorRoadData.ts, made by scripts/crr-export-data.ts) as game roads. They join AFTER the railway and the J1 arms exist (RoadNetwork.addCorridorRoads, called by TerrainGenerator), so the rail plan never sees them. DEFAULT FALSE until the user has seen it in the game. NO junction pad / traffic link / median mesh yet (CRR-5c, CRR-3). */
-    corridorRoads: { enabled: true as boolean, maxGrade: 0.06, smoothHalf: 45 },
+    corridorRoads: { enabled: !BOGURA, maxGrade: 0.06, smoothHalf: 45 },
     /** STEP HK-8d-1: the Hatikamrul-type interchange at the ring S node (HANDOFF_HATIKAMRUL.md). ON = the ring uses the raised profile src/roads/ring/RingProfileData.hk.ts (ring OVER the arm / link, deck top 27.23 m at the node, HK-6 patch). DEFAULT FALSE: nothing changes until the structures, ramps and loops are in (HK-8d-2 ... HK-13). */
-    hatikamrul: { enabled: true as boolean },
+    hatikamrul: { enabled: !BOGURA },
     /** STEP B7-5 (21.6 build, batch C-a): the C lines C-2 .. C-13 (src/roads/c/CNewLineData.ts, made by scripts/centre-c-export.ts) as game roads, collector street 2 lanes undivided, V40, grade <= 8 %, no footpath yet. Ends are free (no junction mouth, no structure yet, 21.61). false = none. */
-    cNew: { enabled: true as boolean },
+    cNew: { enabled: !BOGURA },
     /** STEP B7-6 (21.6 build, batch L-a): the L lines L-1 .. L-4, L-7 .. L-12 (src/roads/l/LNewLineData.ts, made by scripts/centre-l-export.ts) as game roads, local street 2 lanes undivided, V30, grade <= 10 %, no footpath yet. Ends are free (no junction mouth, no structure yet, 21.61). false = none. */
-    lNew: { enabled: true as boolean },
+    lNew: { enabled: !BOGURA },
     /** STEP CITY-SHP-2 (user order 2026-11-20): the user's drawn city streets (City_Road.shp, 17 streets after 8 joins; src/roads/city/CityShpLineData.ts, made by scripts/city-shp-fit.ts MODE=export) as game roads, 2 lanes undivided: class C (V40, grade <= 8 %) and class L (V30, grade <= 10 %), same sections as the C / L lines. Heights are PROVISIONAL (terrain-following, grade-limited; the real vertical profile is step R4). Ends are free (no junction mouth, 21.61). false = none. */
-    shpCity: { enabled: true as boolean },
+    shpCity: { enabled: !BOGURA },
     /**
      * STEP RAIL-B2: ONE place for the road / rail buffer (m). Used by scripts/road-rail-buffer-check.ts (measure only; the design code does not read it yet).
      *   railOverRoad   : rail over a road: underside of the rail deck above the road surface.
@@ -218,9 +233,9 @@ export const Config = {
   /** STAGE 10: the city (local streets, then buildings). */
   city: {
     /** STEP 3 (user order 2026-11-20): land plots beside the 17 city streets (src/buildings/PlacementsPlots.ts, made by tools/city-plots-plan.py): boundary wall, gate on the road side only, trees inside, and the existing building models (university, college, madrasah, mosques, schools, offices, hospital, police ...) standing in them. The old hospital is replaced by the one in its plot and the fill houses inside a plot are dropped. false = none of it. `vacant` (2026-11-20, user): the empty plots of the 860 plot map (src/buildings/PlacementsVacant.ts, scripts/city-vacant-build.ts): boundary wall, gate on the road side only, small and big trees inside; false = none of them. */
-    plots: { enabled: true as boolean, vacant: true as boolean },
+    plots: { enabled: !BOGURA, vacant: !BOGURA },
     /** ROADSIDE ROWS (user order 2026-11-21): buildings in tidy rows beside the roads of the city area (src/buildings/PlacementsRoadside.ts, scripts/city-roadside-build.ts): big offices / university / hospital beside the 8-lane roads, offices, shops, flats beside the 4-lane and 2-lane roads. The scattered city-fill buildings inside the city circle are dropped. false = the old scattered fill, none of the rows. */
-    roadsideBuildings: true as boolean,
+    roadsideBuildings: !BOGURA,
     /**
      * ROADS STEP 1: the cross-section of every road kind, ONE source (roads/RoadSection.ts reads it, scripts/road-section-check.ts checks it).
      * Metres. A DIVIDED section (median) is built from these numbers: halfWidth = median half + median-side shy + lanes x laneW + kerb-side shy.
@@ -466,12 +481,12 @@ export const Config = {
     /** Placement grid (m). One tree at most per cell, jittered inside it. 500 / cellSize must be a whole number. */
     cellSize: 10,
     /** Chance (0..1) of a tree per cell: in the middle of a forest / in open land. */
-    forestChance: 0.8, // 2026-11-23: was 0.4 (dense trees everywhere)
-    scatterChance: 0.3, // 2026-11-23: was 0.02 (open land gets trees too, not only forests)
+    forestChance: BOGURA ? 0.6 : 0.8, // 2026-11-23: was 0.4 (dense trees everywhere)
+    scatterChance: BOGURA ? 0.01 : 0.3, // 2026-11-23: was 0.02 (open land gets trees too, not only forests)
     /** 2026-11-23: AGRICULTURE AREAS (FarmAreas.ts) are completely tree-free: no tree of any source inside the circle + this margin (m). */
     farmTreeClear: 8,
     /** Size (m) of the forest patches (noise wavelength). */
-    forestScale: 520,
+    forestScale: BOGURA ? 240 : 520,
     /** No tree on ground steeper than this (degrees), the chance fades out from 60 % of it. Was 33: over 60 % of the ground above 200 m is steeper than that, so the hills were bare. */
     maxSlopeDeg: 42,
     /** Free ground (m) above the water surface / above sea level (beach). */
