@@ -4,7 +4,7 @@ OUR BOGURA areas: real junctions traced by hand from a satellite screenshot (the
 
 Each area: two pins (image px -> UTM45N) give a similarity transform; the islands are traced in image px; the paved surface is the union of
 the buffered OSM roads (public/data/osm-roads) + the roundabout + a margin around each island, cut to the area circle.
-Output: src/bogura/areas/AreaData.ts (game metres: x = E - 740000, z = 2746000 - N).
+Output: src/bogura/areas/AreaData.ts (game metres: x = E - 739786, z = 2750212 - N; (0, 0) = Satmatha).
 
   pip install shapely
   python3 tools/make_bogura_areas.py
@@ -14,7 +14,7 @@ from shapely.geometry import LineString, Point, Polygon, mapping
 from shapely.ops import unary_union
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-E0, N0 = 740000.0, 2746000.0
+E0, N0 = 739786.0, 2750212.0  # Satmatha (Bogura town centre) = game (0, 0)
 
 
 def similarity(p1, g1, p2, g2):

@@ -1,4 +1,5 @@
 import { onOsmRoad } from '../bogura/OsmRoads';
+import { nearFleet } from '../bogura/Fleet';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
 import { hkLoopTrees, inHkGarden, inHkInfield } from '../roads/ring/HkInfieldData';
 import { hkFrame, hkRamps } from '../roads/ring/HkRamps';
@@ -189,7 +190,7 @@ export class TreePlacer {
   }
 
   private nearRoad(x: number, z: number): boolean {
-    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5); // OUR BOGURA: the OSM roads + the real areas (none of the EVCity plots exist)
+    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5) || nearFleet(x, z); // OUR BOGURA: the OSM roads + the real areas (none of the EVCity plots exist)
     // STAGE 12: nothing grows in the railway corridor (embankment / cutting slopes, viaduct footprint, railway land)
     if (this.gen.railForm.inCorridor(x, z, 3)) return true;
     if (inPark(x, z, 1)) return true; // the Central station park has its own planted trees (parkTreesInChunk)

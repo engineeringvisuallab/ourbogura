@@ -113,8 +113,8 @@ export class DebugPanel {
     const v = [
       `${bnNum(s.fps)}  (${bnNum(s.frameMs, 1)} মি.সে)`,
       bnNum(s.fixedSteps),
-      `x ${bnSigned(s.world.x, 0)}  y ${bnSigned(s.world.y, 0)}  z ${bnSigned(s.world.z, 0)} ${m}`,
-      `x ${bnSigned(s.origin.x, 0)}  z ${bnSigned(s.origin.z, 0)} ${m}`,
+      `X ${bnSigned(s.world.x, 0)}  Y ${bnSigned(-s.world.z, 0)}  Z ${bnSigned(s.world.y, 0)} ${m}`,
+      `X ${bnSigned(s.origin.x, 0)}  Y ${bnSigned(-s.origin.z, 0)} ${m}`,
       `${bnNum(s.chunk.cx)}, ${bnNum(s.chunk.cz)}`,
       `${bnNum(s.loadedChunks)}  (${d.pending} ${bnNum(s.pendingChunks)})`,
       s.lodCounts.map((n, i) => `L${bnNum(i)}:${bnNum(n)}`).join('  '),

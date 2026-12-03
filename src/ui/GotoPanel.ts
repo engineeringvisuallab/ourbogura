@@ -12,7 +12,7 @@ export interface GotoPlace {
 }
 
 /**
- * "0" key: a small box asks for X and Z (world metres, x = east, z = south) and `onGo(x, z)` takes the player there.
+ * "0" key: a small box asks for X and Y (map metres, X = east, Y = north; Z is the height: Roktim's axes) - inside, world x = X, z = -Y and `onGo(x, z)` takes the player there.
  * `onGo` returns null when it worked (the box closes) or a Bangla message when it could not (the box stays open and shows it).
  * `blocked()` = true while the player is not walking (vehicle, boat, helicopter, train, plane, inside a building ...): the key is then left alone.
  * The UI owns no game logic.
@@ -52,12 +52,12 @@ export class GotoPanel {
     title.textContent = '📍 কোথায় যেতে চান?';
     Object.assign(title.style, { fontSize: '22px', fontWeight: '800', marginBottom: '6px' });
     const sub = document.createElement('div');
-    sub.textContent = 'X (পূর্ব) আর Z (দক্ষিণ) লিখুন, তারপর Enter বা "যান" চাপুন। বন্ধ করতে 0 বা Esc।';
+    sub.textContent = 'X (পূর্ব) আর Y (উত্তর) লিখুন, তারপর Enter বা "যান" চাপুন। Z = উচ্চতা। বন্ধ করতে 0 বা Esc।';
     Object.assign(sub.style, { fontSize: '14px', color: 'rgba(255,255,255,.7)', lineHeight: '1.65', marginBottom: '16px' });
 
     const row = document.createElement('div');
     row.style.cssText = 'display:flex;gap:10px;';
-    for (const [el, label] of [[this.inX, 'X'], [this.inZ, 'Z']] as const) {
+    for (const [el, label] of [[this.inX, 'X'], [this.inZ, 'Y']] as const) {
       const wrap = document.createElement('label');
       wrap.style.cssText = 'flex:1;display:block;font-size:13px;color:rgba(255,255,255,.75);';
       wrap.textContent = label;
@@ -149,7 +149,7 @@ export class GotoPanel {
   open(): void {
     const h = this.here();
     this.inX.placeholder = String(Math.round(h.x));
-    this.inZ.placeholder = String(Math.round(h.z));
+    this.inZ.placeholder = String(Math.round(-h.z)); // shown as Y (north = +): Roktim's axes, X / Y on the map, Z = height
     this.note.style.display = 'none';
     this.overlay.style.display = 'flex';
     if (document.pointerLockElement) document.exitPointerLock(); // the mouse is needed for the boxes
@@ -177,14 +177,15 @@ export class GotoPanel {
   private parse(): [number, number] | null {
     const num = (s: string): number[] => (s.replace(/,/g, ' ').match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
     const a = num(this.inX.value), b = num(this.inZ.value);
-    if (a.length >= 2 && b.length === 0) return [a[0]!, a[1]!];
-    if (a.length === 1 && b.length === 1) return [a[0]!, b[0]!];
+    // typed X / Y (Y = north) -> world x / z (z = south)
+    if (a.length >= 2 && b.length === 0) return [a[0]!, -a[1]!];
+    if (a.length === 1 && b.length === 1) return [a[0]!, -b[0]!];
     return null;
   }
 
   private go(): void {
     const v = this.parse();
-    if (!v) return this.fail('X আর Z দুটোই সংখ্যায় লিখুন (যেমন X = 160, Z = 192)।');
+    if (!v) return this.fail('X আর Y দুটোই সংখ্যায় লিখুন (যেমন X = 160, Y = 192)।');
     const err = this.onGo(v[0], v[1]);
     if (err) return this.fail(err);
     this.close(true);

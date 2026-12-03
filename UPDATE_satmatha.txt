@@ -1,0 +1,4 @@
+Our Bogura v0.2 - Satmatha origin
+
+BEFORE copying: delete the folder public/data/osm-roads (all road tiles are new; the old tile files would stay behind).
+Then copy everything in this zip over your ourbogura folder.

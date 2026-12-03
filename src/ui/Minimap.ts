@@ -5,6 +5,9 @@ import { ZONE_COLOR, type CityPlan } from '../city/CityPlan';
 import { AIRPORT, AIRPORT_SEA, SEAPORT, WORLD_ZONE_COLOR, rasterizeWorldZones } from '../city/WorldZones';
 import type { RailNetwork } from '../rail';
 import type { RoadNetwork } from '../roads/RoadNetwork';
+import { OSM_TILE, ensureRoads, loadedTiles } from '../bogura/OsmRoads';
+import { RAIL_LINES } from '../bogura/BoguraRailData';
+import { BOGURA_BORDER } from '../bogura/BoguraTerrainData';
 import { J1_S_END } from '../roads/junction/GroundJ1Terrain';
 import { j300Active } from '../roads/junction/J300Switch';
 import { j300MapShapes } from '../roads/junction/J300Footprint';
@@ -538,6 +541,35 @@ export class Minimap {
         c.fill();
         c.lineCap = 'round';
       }
+      // OUR BOGURA: the OSM roads (the loaded 5 km tiles), the same look: dark rim, then orange (primary) / cream (secondary) / white (others); trails thin and brown
+      if (Config.bogura.enabled) {
+        if (reach < 9000) void ensureRoads(vx0, vz0, vx1, vz1);
+        for (const cls of [3, 2, 1, 0]) {
+          for (const t of loadedTiles()) {
+            const tx0 = t.i * OSM_TILE - 700, tz0 = t.j * OSM_TILE - 700;
+            if (tx0 > vx1 || tx0 + OSM_TILE + 1400 < vx0 || tz0 > vz1 || tz0 + OSM_TILE + 1400 < vz0) continue;
+            for (const L of t.lines) {
+              if (L.c !== cls) continue;
+              if (cls === 3 && pass === 0) continue;
+              if (Math.abs(L.p[0] - cx) > reach + 620 || Math.abs(L.p[1] - cz) > reach + 620) continue; // pieces are at most ~600 m long
+              const wPx = cls === 3 ? 1.2 * this.dpr : Math.max(minPx * (cls === 2 ? 0.75 : 1), L.w * ppm);
+              c.strokeStyle = pass === 0 ? 'rgb(45,32,22)' : cls === 0 ? '#ffb347' : cls === 1 ? '#fff3c4' : cls === 2 ? '#ffffff' : '#b59a72';
+              c.lineWidth = wPx + (pass === 0 ? rim * 2 : 0);
+              const p = L.p;
+              c.beginPath();
+              let lx = -1e9, lz = -1e9;
+              for (let k = 0; k < p.length; k += 2) {
+                const x = X(p[k]), z = Z(p[k + 1]);
+                if (k === 0) c.moveTo(x, z);
+                else if (k === p.length - 2 || Math.abs(x - lx) + Math.abs(z - lz) > 1.5 * this.dpr) c.lineTo(x, z);
+                else continue;
+                lx = x; lz = z;
+              }
+              c.stroke();
+            }
+          }
+        }
+      }
     }
     c.restore();
   }
@@ -545,7 +577,7 @@ export class Minimap {
   update(dt: number, s: MapState): void {
     this.t += dt;
     if (s.camera) {
-      const txt = `📷 X ${bnSigned(s.camera.x, 0)} · Y ${bnSigned(s.camera.y, 0)} · Z ${bnSigned(s.camera.z, 0)}`;
+      const txt = `📷 X ${bnSigned(s.camera.x, 0)} · Y ${bnSigned(-s.camera.z, 0)} · Z ${bnSigned(s.camera.y, 0)}` // X / Y on the map (Y = north), Z = height;
       if (txt !== this.coordText) this.coords.textContent = this.coordText = txt;
     }
     if (s.hours !== undefined) {
@@ -639,8 +671,19 @@ export class Minimap {
         c.save();
         c.globalAlpha = 0.42;
         c.imageSmoothingEnabled = false;
-        c.drawImage(this.zoneLayer, X(-e0), Z(-e0), 2 * e0 * ppm, 2 * e0 * ppm);
+        if (!Config.bogura.enabled) c.drawImage(this.zoneLayer, X(-e0), Z(-e0), 2 * e0 * ppm, 2 * e0 * ppm); // OUR BOGURA: no EVCity zones
         c.restore();
+        // OUR BOGURA: the district boundary
+        if (Config.bogura.enabled) {
+          c.strokeStyle = 'rgba(255,210,31,0.9)';
+          c.lineWidth = 1.6 * this.dpr;
+          c.setLineDash([6 * this.dpr, 4 * this.dpr]);
+          c.beginPath();
+          BOGURA_BORDER.forEach((q, i) => (i ? c.lineTo(X(q[0]), Z(q[1])) : c.moveTo(X(q[0]), Z(q[1]))));
+          c.closePath();
+          c.stroke();
+          c.setLineDash([]);
+        }
         // airport runway and port quay: thin white outlines so they read even at the whole-world zoom
         c.strokeStyle = '#ffffff';
         c.lineWidth = Math.max(1, this.dpr);
@@ -682,6 +725,13 @@ export class Minimap {
       // railway network (Stage 11B): dark line + white dashes, station areas as rings
       {
         const line = (): void => {
+          if (Config.bogura.enabled) {
+            for (const L of RAIL_LINES) {
+              c.beginPath();
+              L.p.forEach((q, i) => (i ? c.lineTo(X(q[0]), Z(q[1])) : c.moveTo(X(q[0]), Z(q[1]))));
+              c.stroke();
+            }
+          }
           for (const ed of this.rail.edges) {
             c.beginPath();
             for (let i = 0; i < ed.xs.length; i++) (i ? c.lineTo(X(ed.xs[i]), Z(ed.zs[i])) : c.moveTo(X(ed.xs[i]), Z(ed.zs[i])));

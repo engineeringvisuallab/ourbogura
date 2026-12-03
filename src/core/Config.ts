@@ -6,12 +6,16 @@
 const BOGURA = true as boolean;
 
 export const Config = {
-  /** OUR BOGURA (src/bogura). `start` = where the player starts (game metres: x = UTM45N easting - 740000, z = 2746000 - northing), `yawDeg` = the way the player looks (0 = north, 90 = east). */
+  /**
+   * OUR BOGURA (src/bogura). Map coordinates (Roktim's axes, the same for EVCity): X = east, Y = north, Z = height, in metres; (0, 0) = Satmatha (UTM45N 739786 E, 2750212 N).
+   * Inside the engine three.js keeps y up, so world x = X, world z = -Y, world y = Z.
+   * `start` = where the player starts, `fleet` = the parked start vehicles (a row beside the road, off the carriageway); `headingDeg` = compass way (0 = north, 90 = east).
+   */
   bogura: {
     enabled: BOGURA,
-    start: { x: 476, z: -667, yawDeg: 127 },
-    /** the parked start fleet: row origin + nose yaw (0 = nose to the south): on the paved strip north-west of Banani mor */
-    fleet: { x: 461, z: -671, yaw: 0 },
+    start: { X: -30, Y: 10, headingDeg: 108 },
+    /** row origin (the row runs north from here, the helicopter at its north end), noses east to the road: open ground just north-west of Satmatha */
+    fleet: { X: -22, Y: 26, headingDeg: 90 },
     /**
      * The EVCity places that are kept for now (City Mall, City Library, the thana prototype, both airports with the planes, the army camp, the safari park) are moved
      * TOGETHER by this vector (m) to open land ~22 km west of Bogura town, so they keep their layout and stay out of the town. The real ones replace them later.

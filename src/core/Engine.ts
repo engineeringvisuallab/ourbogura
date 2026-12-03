@@ -135,7 +135,7 @@ function mapSize(kind: string): { len?: number; wide?: number } {
 const SUMMON_COOLDOWN_MS = 60_000;
 /** Where the player's parked start fleet stands (user, 2026-11-21: X -308 Z -67) and the yaw of its nose: towards the J1-S 8-lane road. */
 // OUR BOGURA: the parked start fleet stands near the start point (Config.bogura.fleet)
-const FLEET_POS = Config.bogura.enabled ? { ...Config.bogura.fleet } : FLEET_PARK;
+const FLEET_POS = Config.bogura.enabled ? { x: Config.bogura.fleet.X, z: -Config.bogura.fleet.Y, yaw: Math.PI - (Config.bogura.fleet.headingDeg * Math.PI) / 180 } : FLEET_PARK;
 const FLEET_YAW = FLEET_POS.yaw;
 
 /** What Engine.prepare() has started (see there). */
@@ -459,8 +459,8 @@ export class Engine {
       const len = Math.hypot(door.x - p.x, door.z - p.z) || 1;
       this.startPoint = { x: p.x, z: p.z, ux: (door.x - p.x) / len, uz: (door.z - p.z) / len };
       if (Config.bogura.enabled) { // OUR BOGURA: Config.bogura.start
-        const st = Config.bogura.start, a = (st.yawDeg * Math.PI) / 180;
-        this.startPoint = { x: st.x, z: st.z, ux: Math.sin(a), uz: -Math.cos(a) };
+        const st = Config.bogura.start, a = (st.headingDeg * Math.PI) / 180; // map X / Y (Y = north) -> world x / z
+        this.startPoint = { x: st.X, z: -st.Y, ux: Math.sin(a), uz: -Math.cos(a) };
       }
     }
     const spawn = new THREE.Vector3(this.startPoint.x, this.world.terrain.heightAt(this.startPoint.x, this.startPoint.z) + Config.player.height / 2 + 0.1, this.startPoint.z);
@@ -725,7 +725,7 @@ export class Engine {
     this.trafficSignals = new TrafficSignals(graph);
     this.trafficLights = new TrafficLightLayer(this.world.root, this.trafficSignals);
     this.j1Masts = new J1SignalMasts(this.world.root, this.trafficSignals);
-    this.traffic = new TrafficManager({ graph, plan: new CityPlan(this.world.terrain.sites), vehicles: this.vehicles, people: this.people, player: this.player, terrainPhysics: this.world.terrainPhysics, stops: this.busStops, signals: this.trafficSignals });
+    this.traffic = new TrafficManager({ graph, plan: new CityPlan(this.world.terrain.sites), vehicles: this.vehicles, people: this.people, player: this.player, terrainPhysics: this.world.terrainPhysics, stops: this.busStops, signals: this.trafficSignals, heightAt: (x, z) => this.world.terrain.heightAt(x, z) });
     this.vehicles.setPeople(this.people);
     this.people.onRetake = (p, car) => this.traffic.resume(car, p); // the owner of a stolen car got it back: he drives off again
     bootMark('Crop fields');
@@ -1613,12 +1613,12 @@ export class Engine {
   /** 0 key: take the walking player to world (x, z). Returns null when done, or a Bangla message. */
   private gotoPosition(x: number, z: number): string | null {
     const half = Config.world.size / 2;
-    if (!Number.isFinite(x) || !Number.isFinite(z) || !insidePlayable(x, z)) return Config.world.southSea.enabled ? `X আর Z মানচিত্রের ভেতরে হতে হবে (X ${PLAY_BOX.x0}..${PLAY_BOX.x1}, Z ${PLAY_BOX.z0}..${PLAY_BOX.z1}; দক্ষিণ সাগর Z ${Config.world.southSea.z0} থেকে)।` : `X আর Z দুটোই -${half} থেকে ${half}-এর মধ্যে হতে হবে।`;
+    if (!Number.isFinite(x) || !Number.isFinite(z) || !insidePlayable(x, z)) return Config.world.southSea.enabled ? `X আর Y মানচিত্রের ভেতরে হতে হবে (X ${PLAY_BOX.x0}..${PLAY_BOX.x1}, Y ${-PLAY_BOX.z1}..${-PLAY_BOX.z0}; দক্ষিণ সাগর Y ${-Config.world.southSea.z0} পর্যন্ত)।` : Config.bogura.enabled ? 'এই জায়গাটা বগুড়া জেলার বাইরে।' : `X আর Y দুটোই -${half} থেকে ${half}-এর মধ্যে হতে হবে।`;
     if (!this.player.ready) return 'একটু অপেক্ষা করুন — জায়গাটা এখনো লোড হচ্ছে।';
     // a little above the ground: the player drops down once the ground there has loaded (Player.teleportTo)
     const y = this.world.terrain.heightAt(x, z) + 3;
     this.player.teleportTo(new THREE.Vector3(x, y, z));
-    this.toast.show(`📍 X ${Math.round(x)}, Z ${Math.round(z)} এ পৌঁছে গেছেন`, 3000);
+    this.toast.show(`📍 X ${Math.round(x)}, Y ${Math.round(-z)} এ পৌঁছে গেছেন`, 3000); // Y = north (Z is the height)
     return null;
   }
 
