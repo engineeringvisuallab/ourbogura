@@ -1,5 +1,6 @@
 import { CentralParkLayer } from '../park/CentralParkLayer';
 import { AreaLayer } from '../bogura/areas/AreaLayer';
+import { LandLayer } from '../bogura/land/LandLayer';
 import { OsmRoadLayer } from '../bogura/OsmRoadLayer';
 import { CoordHud } from '../ui/CoordHud';
 import { RailTrackLayer } from '../bogura/RailTrackLayer';
@@ -312,6 +313,8 @@ export class Engine {
   private readonly coordPos = new THREE.Vector3();
   private bogRoads: OsmRoadLayer | null = null;
   private bogRail: RailTrackLayer | null = null;
+  /** OUR BOGURA: the real land patches (fields, ponds, houses) read from satellite screenshots */
+  private bogLand: LandLayer | null = null;
   private trainBoard: StationBoard;
   private trainAnnouncer: TrainAnnouncer;
   /** The player as a train passenger (F at a platform next to a standing train; F again at a station to get off). */
@@ -448,6 +451,7 @@ export class Engine {
       this.bogAreas = new AreaLayer(this.world.root, physics, this.world.origin.origin);
       this.bogRoads = new OsmRoadLayer(this.world.root, ground);
       this.bogRail = new RailTrackLayer(this.world.root, ground);
+      this.bogLand = new LandLayer(this.world.root, physics, this.world.origin.origin, ground);
     }
     this.trainBoard = new StationBoard(this.trains.fleet, this.rail);
 
@@ -1379,6 +1383,7 @@ export class Engine {
       this.bogAreas.update(bx, bz);
       this.bogRoads!.update(bx, bz);
       this.bogRail!.update(bx, bz);
+      this.bogLand?.update(bx, bz);
     }
     this.hkGarden.update(this.camera.position.x + this.world.origin.origin.x, this.camera.position.z + this.world.origin.origin.z);
     const board = this.trainBoard.update(px, pz);
@@ -1921,6 +1926,7 @@ export class Engine {
     this.bogAreas?.dispose();
     this.bogRoads?.dispose();
     this.bogRail?.dispose();
+    this.bogLand?.dispose();
     this.hkGarden.dispose();
     this.trains.dispose();
     this.trainLayer.dispose();

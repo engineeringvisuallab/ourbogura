@@ -1,5 +1,6 @@
 import { onOsmRoad } from '../bogura/OsmRoads';
 import { nearFleet } from '../bogura/Fleet';
+import { Land, landAt, landBlocked } from '../bogura/land/Land';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
 import { hkLoopTrees, inHkGarden, inHkInfield } from '../roads/ring/HkInfieldData';
 import { hkFrame, hkRamps } from '../roads/ring/HkRamps';
@@ -190,7 +191,7 @@ export class TreePlacer {
   }
 
   private nearRoad(x: number, z: number): boolean {
-    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5) || nearFleet(x, z); // OUR BOGURA: the OSM roads + the real areas (none of the EVCity plots exist)
+    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5) || nearFleet(x, z) || landBlocked(x, z); // OUR BOGURA: the OSM roads + the real areas (none of the EVCity plots exist)
     // STAGE 12: nothing grows in the railway corridor (embankment / cutting slopes, viaduct footprint, railway land)
     if (this.gen.railForm.inCorridor(x, z, 3)) return true;
     if (inPark(x, z, 1)) return true; // the Central station park has its own planted trees (parkTreesInChunk)
@@ -298,6 +299,9 @@ export class TreePlacer {
     const f = dz > 0 ? f0 + (1 - f0) * dz : f0;
     const base = V.scatterChance + (V.forestChance - V.scatterChance) * f;
     let chance = (dz > 0 ? base + (D.chance - base) * dz : base) * this.mul;
+    // OUR BOGURA real land (satellite patch): a tree in nearly every cell of the tree class, none on fields / ponds / yards
+    const lc = Config.bogura.enabled ? landAt(x, z) : -1;
+    if (lc > 0) chance = lc === Land.Tree ? 0.95 * this.mul : lc === Land.Built ? 0.12 * this.mul : 0;
     if (roll >= chance) return null;
 
     // 2. terrain tests
@@ -365,7 +369,12 @@ export class TreePlacer {
     const R = this.rr;
     const x = ox + (i + R.rHx) * cell;
     const z = oz + (j + R.rHz) * cell;
-    const hf = homesteadFactor(x, z);
+    let hf = homesteadFactor(x, z);
+    if (Config.bogura.enabled) {
+      const lc = landAt(x, z);
+      if (lc > 0) hf = lc === Land.Tree ? 1 : lc === Land.Built ? 0.5 : -1; // real land: palms / banana in the bari groves and yards, none in fields
+      if (hf < 0) return null;
+    }
     let bank = false;
     if (hf > 0) {
       if (R.rHome >= V.homestead.chance * hf * this.mul) return null;
@@ -423,6 +432,7 @@ export class TreePlacer {
     const z = oz + (j + jz) * cell;
     const f = this.bambooAt(x, z);
     if (f <= 0) return null;
+    if (Config.bogura.enabled) { const lc = landAt(x, z); if (lc > 0 && lc !== Land.Tree) return null; } // real land: bamboo only in the groves
     let chance = B.chance * f * this.mul;
     if (roll >= chance) return null;
     const dz = this.denseAt(x, z);
@@ -485,7 +495,9 @@ export class TreePlacer {
     const uz = (pjz + 0.5 + (jz - 0.5) * 0.3 + 1) % 1;
     const x = ox + (i + ux) * cell;
     const z = oz + (j + uz) * cell;
-    const dz = this.denseAt(x, z);
+    let dz = this.denseAt(x, z);
+    // OUR BOGURA real land: a second, younger tree in the bari groves (the photo shows a closed canopy there)
+    if (Config.bogura.enabled && landAt(x, z) === Land.Tree) dz = 0.7;
     if (dz <= 0.02) return null;
     let chance = D.understory * dz * this.mul;
     if (roll >= chance) return null;

@@ -20,6 +20,9 @@ const CLASS_COL = [0x45464a, 0x515254, 0x6e6b64, 0x9a8668].map(col);
 const WHITE = col(0xeeeee6);
 const YELLOW = col(0xe2b81e);
 const SHOULDER = col(0x8b7b62);
+const BFS_BED = col(0xffffff);
+const BFS_EDGE = col(0xb88a78);
+const BFS_EARTH = col(0x9a8a72);
 
 function noiseTexture(): THREE.CanvasTexture {
   const N = 256;
@@ -47,13 +50,58 @@ function noiseTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/**
+ * BRICK FLAT SOLING (BFS, the LGED village road): first-class bricks laid flat across the road, half-brick stagger, sand in the joints.
+ * 256 px = 1 m; a brick + joint = 25 x 12.5 cm (4 across, 8 rows per metre). Faded red-brown, some darker over-burnt (jhama) bricks, mud and wear.
+ */
+function brickTexture(): THREE.CanvasTexture {
+  const N = 512; // 2 m x 2 m
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d')!;
+  let seed = 11;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  g.fillStyle = '#a89a86'; // sand joints
+  g.fillRect(0, 0, N, N);
+  const bw = 64, bh = 32; // px
+  for (let row = 0; row < N / bh; row++) {
+    const off = row % 2 ? bw / 2 : 0;
+    for (let k = -1; k < N / bw + 1; k++) {
+      const x = k * bw + off;
+      const jhama = rnd() < 0.12;
+      const r = jhama ? 92 + rnd() * 20 : 150 + rnd() * 35, gg = jhama ? 60 + rnd() * 14 : 82 + rnd() * 25, b = jhama ? 52 + rnd() * 12 : 62 + rnd() * 18;
+      const fade = 0.15 + rnd() * 0.2; // dust
+      g.fillStyle = `rgb(${r * (1 - fade) + 170 * fade | 0},${gg * (1 - fade) + 155 * fade | 0},${b * (1 - fade) + 135 * fade | 0})`;
+      const ins = 2 + rnd() * 1.5;
+      g.fillRect(x + ins, row * bh + ins, bw - ins * 2, bh - ins * 2);
+      // chipped corners / worn spots
+      for (let w = 0; w < 4; w++) {
+        g.fillStyle = `rgba(${rnd() < 0.5 ? '60,40,30' : '200,180,160'},${0.08 + rnd() * 0.12})`;
+        g.fillRect(x + ins + rnd() * (bw - 10), row * bh + ins + rnd() * (bh - 8), 2 + rnd() * 8, 2 + rnd() * 5);
+      }
+    }
+  }
+  // mud and tyre wear (two darker bands where the wheels run: the texture is 2 m wide, u 0..2 -> the left half of a 3.66 m road)
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = `rgba(120,100,80,${0.05 + rnd() * 0.08})`;
+    g.beginPath();
+    g.ellipse(rnd() * N, rnd() * N, 10 + rnd() * 40, 6 + rnd() * 20, rnd() * 3, 0, Math.PI * 2);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
 class Builder {
   p: number[] = [];
   c: number[] = [];
   uv: number[] = [];
   i: number[] = [];
   /** A ribbon along pts (x, y, z triplets) with half width hw at lateral offset off (+ = left). */
-  ribbon(pts: number[], hw: number, off: number, color: THREE.Color, dy: number, dash = 0): void {
+  ribbon(pts: number[], hw: number, off: number, color: THREE.Color, dy: number, dash = 0, alongUv = 0): void {
     const n = pts.length / 3;
     if (n < 2) return;
     let along = 0;
@@ -70,7 +118,8 @@ class Builder {
       const L = this.p.length / 3;
       this.p.push(cx + nx * hw, y, cz + nz * hw, cx - nx * hw, y, cz - nz * hw);
       this.c.push(color.r, color.g, color.b, color.r, color.g, color.b);
-      this.uv.push((cx + nx * hw) / 6, (cz + nz * hw) / 6, (cx - nx * hw) / 6, (cz - nz * hw) / 6);
+      if (alongUv > 0) this.uv.push((off + hw) / alongUv, along / alongUv, (off - hw) / alongUv, along / alongUv); // metres across / along the road (brick courses)
+      else this.uv.push((cx + nx * hw) / 6, (cz + nz * hw) / 6, (cx - nx * hw) / 6, (cz - nz * hw) / 6);
       if (prevL >= 0) {
         const draw = dash <= 0 || Math.floor(along / dash) % 2 === 0;
         if (draw) this.i.push(prevL, L, prevR, prevR, L, L + 1);
@@ -136,6 +185,8 @@ interface TileMesh { key: string; mesh: THREE.Mesh | null; cx: number; cz: numbe
 export class OsmRoadLayer {
   readonly group = new THREE.Group();
   private readonly mat: THREE.MeshLambertMaterial;
+  /** brick flat soling (local village roads) */
+  private readonly brickMat: THREE.MeshLambertMaterial;
   private readonly tiles = new Map<string, TileMesh>();
   private readonly queue: OsmTile[] = [];
   private readonly wanted = new Set<string>();
@@ -145,6 +196,7 @@ export class OsmRoadLayer {
     root.add(this.group);
     setOsmBase(new URL(`${import.meta.env.BASE_URL}data/osm-roads/`, location.href).href);
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: noiseTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    this.brickMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: brickTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   }
 
   /** Camera position (absolute world x, z). */
@@ -176,6 +228,7 @@ export class OsmRoadLayer {
       if (tm.mesh) {
         this.group.remove(tm.mesh);
         tm.mesh.geometry.dispose();
+        for (const ch of tm.mesh.children) (ch as THREE.Mesh).geometry?.dispose();
       }
       this.tiles.delete(key);
       this.wanted.delete(key);
@@ -190,10 +243,18 @@ export class OsmRoadLayer {
 
   private build(t: OsmTile): THREE.Mesh {
     const b = new Builder();
+    const bb = new Builder();
     // draw order: small roads first, main roads on top (same height, later = drawn over by polygon order within one mesh)
     const lines = [...t.lines].sort((a, c) => c.c - a.c);
-    for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part);
+    for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb);
     const mesh = new THREE.Mesh(b.geometry(), this.mat);
+    if (bb.i.length) {
+      const bm = new THREE.Mesh(bb.geometry(), this.brickMat);
+      bm.name = 'bfs-roads';
+      bm.receiveShadow = true;
+      bm.matrixAutoUpdate = false;
+      mesh.add(bm);
+    }
     mesh.name = `osm-roads-${t.i}_${t.j}`;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
@@ -201,7 +262,7 @@ export class OsmRoadLayer {
     return mesh;
   }
 
-  private line(b: Builder, L: OsmLine, p: number[]): void {
+  private line(b: Builder, L: OsmLine, p: number[], bb: Builder): void {
     // resample every STEP m, drape on the ground
     const pts: number[] = [];
     for (let k = 0; k + 3 < p.length; k += 2) {
@@ -221,8 +282,17 @@ export class OsmRoadLayer {
       const y0 = pts[1], y1 = pts[(n - 1) * 3 + 1];
       for (let k = 0; k < n; k++) pts[k * 3 + 1] = Math.max(pts[k * 3 + 1], y0 + ((y1 - y0) * k) / (n - 1));
     }
-    const color = L.h >= 0 ? HW_COL[L.h] ?? CLASS_COL[L.c] : CLASS_COL[L.c];
     const hw = L.w / 2;
+    if (L.surf === 'bfs') {
+      // BRICK FLAT SOLING: earth shoulders (the road sits on a low village embankment), the brick bed, a brick-on-edge course along both edges
+      const dyb = 0.02;
+      b.ribbon(pts, hw + 0.9, 0, BFS_EARTH, dyb - 0.03);
+      bb.ribbon(pts, hw - 0.12, 0, BFS_BED, dyb, 0, 2);
+      bb.ribbon(pts, 0.06, hw - 0.06, BFS_EDGE, dyb + 0.004, 0, 2);
+      bb.ribbon(pts, 0.06, -(hw - 0.06), BFS_EDGE, dyb + 0.004, 0, 2);
+      return;
+    }
+    const color = L.h >= 0 ? HW_COL[L.h] ?? CLASS_COL[L.c] : CLASS_COL[L.c];
     // shoulders (earth) on the asphalt roads
     // a bigger road lies a little higher, so crossings do not flicker
     const dy = (3 - L.c) * 0.012;
@@ -240,5 +310,7 @@ export class OsmRoadLayer {
     for (const tm of this.tiles.values()) tm.mesh?.geometry.dispose();
     this.mat.map?.dispose();
     this.mat.dispose();
+    this.brickMat.map?.dispose();
+    this.brickMat.dispose();
   }
 }

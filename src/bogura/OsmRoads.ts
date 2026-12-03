@@ -4,6 +4,7 @@
  * chunk before planting); the main thread's OsmRoadLayer draws the same lines. The roads are provisional: Roktim corrects them later.
  */
 import { areaPaved } from './areas/BoguraAreas';
+import { LOCAL_ROADS } from './land/Land';
 
 export const OSM_TILE = 5000;
 /** A piece is filed in the tile of its middle and is at most ~600 m long: it can reach this far outside its tile. */
@@ -26,6 +27,8 @@ export interface OsmLine {
   name: string | null;
   /** x0, z0, x1, z1 ... absolute game metres */
   p: Float64Array;
+  /** surface of a hand-made local road (tools/make_bogura_land.py): 'bfs' = brick flat soling; undefined = OSM asphalt / earth */
+  surf?: string;
   /** traffic direction: 0 two-way, 1 only along p, -1 only against p (a carriageway of a divided road; worked out by `oneway`) */
   dir?: number;
 }
@@ -60,10 +63,52 @@ export function lineWidth(c: number, h: number): number {
 
 function cellKey(ix: number, iz: number): number { return (ix + 32768) * 65536 + (iz + 32768); }
 
+/**
+ * The ends of a local road are snapped onto the road they meet (within JOIN_R m): onto a vertex of it when one is close, otherwise a vertex is
+ * put into that road at the foot point. Then the junction finder (shared vertices) links them, so the AI can drive in and out.
+ */
+const JOIN_R = 9;
+function joinLocalRoads(all: OsmLine[]): void {
+  for (const L of all) {
+    if (!L.surf) continue;
+    for (const end of [0, L.p.length - 2]) {
+      const ex = L.p[end], ez = L.p[end + 1];
+      let best = JOIN_R, bl: OsmLine | null = null, bs = -1, bt = 0;
+      for (const M of all) {
+        if (M === L) continue;
+        const q = M.p;
+        for (let k = 0; k + 3 < q.length; k += 2) {
+          const ax = q[k], az = q[k + 1], dx = q[k + 2] - ax, dz = q[k + 3] - az;
+          const l2 = dx * dx + dz * dz || 1;
+          const t = Math.max(0, Math.min(1, ((ex - ax) * dx + (ez - az) * dz) / l2));
+          const d = Math.hypot(ex - ax - dx * t, ez - az - dz * t);
+          if (d < best) { best = d; bl = M; bs = k; bt = t; }
+        }
+      }
+      if (!bl) continue;
+      const q = bl.p;
+      const segLen = Math.hypot(q[bs + 2] - q[bs], q[bs + 3] - q[bs + 1]);
+      let px: number, pz: number;
+      if (bt * segLen < 3) { px = q[bs]; pz = q[bs + 1]; }
+      else if ((1 - bt) * segLen < 3) { px = q[bs + 2]; pz = q[bs + 3]; }
+      else {
+        px = q[bs] + (q[bs + 2] - q[bs]) * bt; pz = q[bs + 1] + (q[bs + 3] - q[bs + 1]) * bt;
+        const n = new Float64Array(q.length + 2);
+        n.set(q.subarray(0, bs + 2));
+        n[bs + 2] = px; n[bs + 3] = pz;
+        n.set(q.subarray(bs + 2), bs + 4);
+        bl.p = n;
+      }
+      L.p[end] = px; L.p[end + 1] = pz;
+    }
+  }
+}
+
 function buildTile(i: number, j: number, raw: RawTile): OsmTile {
   const lines: OsmLine[] = [];
   const grid = new Map<number, number[]>();
   const verts = new Map<number, number[]>();
+  const all: OsmLine[] = [];
   for (const L of raw.lines) {
     const q = L.p;
     const p = new Float64Array(q.length);
@@ -71,7 +116,17 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     p[0] = x; p[1] = z;
     for (let k = 2; k < q.length; k += 2) { x += q[k]; z += q[k + 1]; p[k] = x; p[k + 1] = z; }
     const h = L.h ?? -1;
-    const line: OsmLine = { c: L.c, h, w: lineWidth(L.c, h), bridge: L.b === 1, name: L.n !== undefined ? raw.names[L.n] ?? null : null, p };
+    all.push({ c: L.c, h, w: lineWidth(L.c, h), bridge: L.b === 1, name: L.n !== undefined ? raw.names[L.n] ?? null : null, p });
+  }
+  // the local roads (Roktim's KMZ lines: village brick roads ...) are filed in the tile of their middle point, like the OSM pieces
+  for (const R of LOCAL_ROADS) {
+    const m = (R.p.length >> 2) << 1;
+    if (Math.floor(R.p[m] / OSM_TILE) !== i || Math.floor(R.p[m + 1] / OSM_TILE) !== j) continue;
+    all.push({ c: 2, h: -1, w: R.w, bridge: false, name: null, p: Float64Array.from(R.p), surf: R.surf });
+  }
+  joinLocalRoads(all);
+  for (const line of all) {
+    const p = line.p;
     const li = lines.length;
     lines.push(line);
     for (let k = 0; k < p.length; k += 2) {

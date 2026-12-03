@@ -1,4 +1,5 @@
 import { onOsmRoad } from '../bogura/OsmRoads';
+import { landAt } from '../bogura/land/Land';
 import { Config } from '../core/Config';
 import type { TerrainGenerator } from '../terrain/TerrainGenerator';
 import type { TerrainSample } from '../terrain/Lakes';
@@ -40,7 +41,7 @@ export class RockPlacer {
   }
 
   private nearRoad(x: number, z: number): boolean {
-    if (Config.bogura.enabled) return onOsmRoad(x, z, 2); // OUR BOGURA: the OSM roads + the real areas
+    if (Config.bogura.enabled) return onOsmRoad(x, z, 2) || landAt(x, z) > 0; // OUR BOGURA: the OSM roads + the real areas
     if (this.gen.railForm.inCorridor(x, z, 2)) return true;
     if (this.gen.portForm.inFootprint(x, z, 2)) return true; // STAGE 14: sea port
     if (this.gen.airport.contains(x, z, 3)) return true; // airport pad
