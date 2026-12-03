@@ -128,13 +128,20 @@ def run(pid, img_path, kml_paths, debug_dir=None):
     for a, b, c, d in P['labels']:
         lab[b:d, a:c] = True
     road_img = Image.new('L', (w, h), 0); dr = ImageDraw.Draw(road_img)
-    for Ln in osm_lines(X0, Z0, X0 + w, Z0 + h):
-        dr.line([(x - X0, z - Z0) for x, z in Ln['pts']], fill=255, width=int(round(Ln['w'] + 2)))
     local = []
     for kp in kml_paths:
         for pts in kml_lines(kp):
             local.append(pts)
             dr.line([(x - X0, z - Z0) for x, z in pts], fill=255, width=int(round(P['roads']['width'] + 1.5)))
+    # an OSM road drawn over by a local road is replaced by it (the game cuts it out too: OsmRoads.dropDuplicates)
+    from shapely.geometry import LineString
+    from shapely.ops import unary_union
+    cover = unary_union([LineString(q).buffer(12) for q in local]) if local else None
+    for Ln in osm_lines(X0, Z0, X0 + w, Z0 + h):
+        g = LineString(Ln['pts'])
+        parts = [g] if cover is None or g.intersection(cover).length < 40 else [q for q in getattr(g.difference(cover), 'geoms', [g.difference(cover)]) if not q.is_empty]
+        for q in parts:
+            dr.line([(x - X0, z - Z0) for x, z in q.coords], fill=255, width=int(round(Ln['w'] + 2)))
     road = np.asarray(road_img) > 0
     skip_img = Image.new('L', (w, h), 0)
     for poly in P['skip']:

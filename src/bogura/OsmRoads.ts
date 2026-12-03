@@ -104,6 +104,96 @@ function joinLocalRoads(all: OsmLine[]): void {
   }
 }
 
+/** Distance from (x, z) to a polyline; also the segment index and t of the foot point. */
+function nearOnLine(p: Float64Array, x: number, z: number): { d: number; s: number; t: number } {
+  let d = 1e9, bs = 0, bt = 0;
+  for (let k = 0; k + 3 < p.length; k += 2) {
+    const ax = p[k], az = p[k + 1], dx = p[k + 2] - ax, dz = p[k + 3] - az;
+    const l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
+    const e = Math.hypot(x - ax - dx * t, z - az - dz * t);
+    if (e < d) { d = e; bs = k; bt = t; }
+  }
+  return { d, s: bs, t: bt };
+}
+
+/**
+ * A local road REPLACES the OSM road it was drawn over (Roktim, 2026-12-03: "the old one must not be there"): every stretch of an OSM line that
+ * runs along a local road (within DUP_R m, for at least DUP_LEN m) is cut out. Short crossings stay. Returns the new cut ends (to be joined).
+ */
+const DUP_R = 12;
+const DUP_LEN = 25;
+function dropDuplicates(all: OsmLine[]): { line: OsmLine; end: number }[] {
+  const locals = all.filter((L) => L.surf);
+  const cutEnds: { line: OsmLine; end: number }[] = [];
+  if (!locals.length) return cutEnds;
+  const near = (x: number, z: number): boolean => locals.some((L) => nearOnLine(L.p, x, z).d < DUP_R);
+  const out: OsmLine[] = [];
+  for (const M of all) {
+    if (M.surf) { out.push(M); continue; }
+    const p = M.p, n = p.length >> 1;
+    // a segment is a duplicate when its ends and its quarter points all lie along a local road
+    const dup: boolean[] = [];
+    let any = false;
+    for (let k = 0; k + 1 < n; k++) {
+      const ax = p[k * 2], az = p[k * 2 + 1], bx = p[k * 2 + 2], bz = p[k * 2 + 3];
+      let d = true;
+      for (const u of [0, 0.25, 0.5, 0.75, 1]) if (!near(ax + (bx - ax) * u, az + (bz - az) * u)) { d = false; break; }
+      dup.push(d);
+      if (d) any = true;
+    }
+    if (!any) { out.push(M); continue; }
+    // runs shorter than DUP_LEN are kept (a crossing)
+    for (let k = 0; k < dup.length; ) {
+      if (!dup[k]) { k++; continue; }
+      let e = k, len = 0;
+      while (e < dup.length && dup[e]) { len += Math.hypot(p[e * 2 + 2] - p[e * 2], p[e * 2 + 3] - p[e * 2 + 1]); e++; }
+      if (len < DUP_LEN) for (let q = k; q < e; q++) dup[q] = false;
+      k = e;
+    }
+    // split into the kept parts
+    let start = -1;
+    for (let k = 0; k <= dup.length; k++) {
+      const keep = k < dup.length && !dup[k];
+      if (keep && start < 0) start = k;
+      if (!keep && start >= 0) {
+        const part: OsmLine = { ...M, p: p.slice(start * 2, (k + 1) * 2) };
+        out.push(part);
+        if (start > 0) cutEnds.push({ line: part, end: 0 });
+        if (k < dup.length) cutEnds.push({ line: part, end: -1 });
+        start = -1;
+      }
+    }
+  }
+  all.length = 0;
+  all.push(...out);
+  return cutEnds;
+}
+
+/** The OSM ends left by a cut are joined onto the local road (a vertex is put into it there). */
+function snapToLocal(all: OsmLine[], ends: { line: OsmLine; end: number }[]): void {
+  const locals = all.filter((L) => L.surf);
+  for (const { line, end } of ends) {
+    const k = end < 0 ? line.p.length - 2 : 0;
+    const x = line.p[k], z = line.p[k + 1];
+    let best: OsmLine | null = null, bn = { d: DUP_R * 1.5, s: 0, t: 0 };
+    for (const L of locals) { const r = nearOnLine(L.p, x, z); if (r.d < bn.d) { bn = r; best = L; } }
+    if (!best) continue;
+    const q = best.p, s = bn.s;
+    const segLen = Math.hypot(q[s + 2] - q[s], q[s + 3] - q[s + 1]);
+    let px: number, pz: number;
+    if (bn.t * segLen < 4) { px = q[s]; pz = q[s + 1]; }
+    else if ((1 - bn.t) * segLen < 4) { px = q[s + 2]; pz = q[s + 3]; }
+    else {
+      px = q[s] + (q[s + 2] - q[s]) * bn.t; pz = q[s + 1] + (q[s + 3] - q[s + 1]) * bn.t;
+      const nq = new Float64Array(q.length + 2);
+      nq.set(q.subarray(0, s + 2)); nq[s + 2] = px; nq[s + 3] = pz; nq.set(q.subarray(s + 2), s + 4);
+      best.p = nq;
+    }
+    line.p[k] = px; line.p[k + 1] = pz;
+  }
+}
+
 function buildTile(i: number, j: number, raw: RawTile): OsmTile {
   const lines: OsmLine[] = [];
   const grid = new Map<number, number[]>();
@@ -124,7 +214,9 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     if (Math.floor(R.p[m] / OSM_TILE) !== i || Math.floor(R.p[m + 1] / OSM_TILE) !== j) continue;
     all.push({ c: 2, h: -1, w: R.w, bridge: false, name: null, p: Float64Array.from(R.p), surf: R.surf });
   }
+  const cutEnds = dropDuplicates(all);
   joinLocalRoads(all);
+  snapToLocal(all, cutEnds);
   for (const line of all) {
     const p = line.p;
     const li = lines.length;
