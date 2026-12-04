@@ -40,9 +40,11 @@ Language: English. Update this file when a road rule changes. Roktim writes in B
 - Code: `TrafficManager.pickSpecOsm`, `osmAllowed`.
 
 ## City mors
-- SATMATHA (done 2026-12-04, Roktim's 3 photos): round island at the centre of the seven-road junction pad (8.8, -2.2): paver ring r 10.5 m
-  with a yellow kerb and orange seats, white wall r 8 m with a steel railing, river-stone garden with hedges, monument (tiled pedestal +
-  4 wing walls, black column, bowl + white globe lamp). Code: `OsmRoadLayer.satmatha`. Buildings stay 45 m clear (other thread).
+- SATMATHA (done 2026-12-04, Roktim's 3 photos): round island at the centre of the seven-road junction pad (8.8, -2.2): paver ring r 8.2 m (16.3 m across, measured on Roktim's satellite image with its scale bar)
+  with a yellow kerb and orange seats, white wall r 6.9 m with a steel railing, river-stone garden with hedges, monument (tiled pedestal +
+  4 wing walls, black column, bowl + white globe lamp). Code: `OsmRoadLayer.satmatha`.
+  Satmatha is one big open junction (pad about 65 m across, every arm flares into it) and the town roads that meet there are at least
+  9 m wide (`make_bogura_roads.py` SATMATHA, at_satmatha). No yellow lines anywhere in Bogura (white only). Buildings stay 45 m clear (other thread).
 - Matidali and the other 4 mors: wait for Roktim's images.
 
 ## Open

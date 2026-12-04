@@ -518,9 +518,14 @@ def cls_of(r):
     if r['sl']: return 'sl'
     pf = r['no'][0]
     return 'zila' if pf in 'ZU' else 'town' if pf == 'S' else 'village'
+SATMATHA = (8.8, -2.16)  # the centre of the seven-road junction (Satmatha mor)
+def at_satmatha(r):
+    return min(math.dist(r['pts'][0], SATMATHA), math.dist(r['pts'][-1], SATMATHA)) < 40
 def width(r):
     town = bogura_town(*mid(r['pts']))
     if r['sl']: return r.get('w') or 5.5  # service lane (make_bogura_highway.py SL_W)
+    # the roads that meet at Satmatha are wide city roads (Roktim's satellite image), not narrow lanes
+    if at_satmatha(r): return max(r.get('w') or 0, 9.0)
     w = r.get('w') or (7 if r['name'] in CITY else HW[r['h']] if 0 <= r['h'] < len(HW) else 5.5)
     if r['c'] in (1, 2) and town and r['h'] in (5, 6, 9): w = min(w, 4.5)
     return w
@@ -665,14 +670,19 @@ for g in groups.values():
     if len(g) < 2: continue
     pts = [EE[i][0] for i in g]
     cx, cz = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
-    if max(math.dist(p, q) for p in pts for q in pts) > 70: continue
+    if max(math.dist(p, q) for p in pts for q in pts) > 70 and math.dist((cx, cz), SATMATHA) > 30: continue
     # every arm must point at the junction (two dead ends side by side are no junction)
     if any(math.dist(EE[i][0], (cx, cz)) > 3 and ((cx - EE[i][0][0]) * EE[i][1][0] + (cz - EE[i][0][1]) * EE[i][1][1]) / math.dist(EE[i][0], (cx, cz)) < 0.5 for i in g): continue
     H = []
+    sat = math.dist((cx, cz), SATMATHA) < 30
     for i in g:
         (x, z), (tx, tz), hw = EE[i]
         for back in (0.0, 3.0):
             for sd in (1, -1): H.append((x - tx * back - tz * hw * sd, z - tz * back + tx * hw * sd))
+        if sat:
+            # SATMATHA: one big open junction (about 65 m across on Roktim's satellite image), every arm flares into it
+            for sd in (1, -1): H.append((x + tx * 8 - tz * (hw + 6) * sd, z + tz * 8 + tx * (hw + 6) * sd))
+            for sd in (1, -1): H.append((x - tx * 10 - tz * (hw + 3) * sd, z - tz * 10 + tx * (hw + 3) * sd))
     H = hull(H)
     if len(H) < 3: continue
     G = []

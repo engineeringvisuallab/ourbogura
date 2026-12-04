@@ -525,7 +525,7 @@ export class OsmRoadLayer {
     const { x: cx, z: cz } = SATMATHA;
     // the pad is draped on the ground, which is not quite flat here: the island stands on the highest point of its outline
     let g = this.ground(cx, cz);
-    for (let k = 0; k < 16; k++) g = Math.max(g, this.ground(cx + 10.5 * Math.cos((k / 16) * Math.PI * 2), cz + 10.5 * Math.sin((k / 16) * Math.PI * 2)));
+    for (let k = 0; k < 16; k++) g = Math.max(g, this.ground(cx + 8.2 * Math.cos((k / 16) * Math.PI * 2), cz + 8.2 * Math.sin((k / 16) * Math.PI * 2)));
     const y0 = g + LIFT;
     const st = pr.st;
     const N = 48;
@@ -544,41 +544,42 @@ export class OsmRoadLayer {
     const wall = (r: number, ya: number, yb: number, col: THREE.Color): void => {
       for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2, b = ((k + 1) / N) * Math.PI * 2; both(P(r, a, ya), P(r, b, ya), P(r, b, yb), P(r, a, yb), col); }
     };
-    const R_OUT = 10.5, R_WALL = 8.0;
+    // sizes from Roktim's satellite image with its scale bar (9.2 px = 1 m): paver ring 16.3 m across, the white wall 13.8 m
+    const R_OUT = 8.2, R_WALL = 6.9;
     // paver ring + yellow kerb
     wall(R_OUT, y0 - 0.1, y0 + 0.2, SAT_KERB);
     ring(R_WALL, R_OUT, y0 + 0.2, SAT_PAVER);
     // orange curved seats round the wall
     for (let k = 0; k < 10; k++) {
-      const a = ((k + 0.5) / 10) * Math.PI * 2, x = cx + 9.4 * Math.cos(a), z = cz + 9.4 * Math.sin(a);
-      box(x, z, y0 + 0.2, y0 + 0.65, 0.3, 1.2, -Math.sin(a), Math.cos(a), SAT_SEAT);
+      const a = ((k + 0.5) / 10) * Math.PI * 2, x = cx + 7.55 * Math.cos(a), z = cz + 7.55 * Math.sin(a);
+      box(x, z, y0 + 0.2, y0 + 0.65, 0.25, 0.9, -Math.sin(a), Math.cos(a), SAT_SEAT);
     }
     // low white wall + steel railing
     wall(R_WALL, y0 + 0.2, y0 + 1.0, SAT_WHITE);
     wall(R_WALL - 0.3, y0 + 0.6, y0 + 1.0, SAT_WHITE);
     ring(R_WALL - 0.3, R_WALL, y0 + 1.0, SAT_WHITE);
-    for (let k = 0; k < 36; k++) {
-      const a = (k / 36) * Math.PI * 2;
+    for (let k = 0; k < 30; k++) {
+      const a = (k / 30) * Math.PI * 2;
       box(cx + (R_WALL - 0.15) * Math.cos(a), cz + (R_WALL - 0.15) * Math.sin(a), y0 + 1.0, y0 + 2.0, 0.03, 0.03, 1, 0, STEEL);
     }
     for (const h of [1.45, 1.95]) wall(R_WALL - 0.15, y0 + h, y0 + h + 0.05, STEEL);
     // garden: river stones, a hedge ring and a few bushes
     ring(0, R_WALL - 0.3, y0 + 0.6, SAT_STONE);
-    for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2, x = cx + 6.6 * Math.cos(a), z = cz + 6.6 * Math.sin(a);
-      box(x, z, y0 + 0.6, y0 + 1.5, 0.7, 1.2, -Math.sin(a), Math.cos(a), k % 2 ? SAT_HEDGE : SAT_HEDGE2);
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2, x = cx + 5.6 * Math.cos(a), z = cz + 5.6 * Math.sin(a);
+      box(x, z, y0 + 0.6, y0 + 1.5, 0.55, 1.0, -Math.sin(a), Math.cos(a), k % 2 ? SAT_HEDGE : SAT_HEDGE2);
     }
-    for (const a of [0.5, 2.1, 3.7, 5.2]) st.box(cx + 4.3 * Math.cos(a), cz + 4.3 * Math.sin(a), y0 + 0.6, y0 + 2.8, 0.7, 0.7, 1, 0, SAT_HEDGE2);
+    for (const a of [0.5, 2.1, 3.7, 5.2]) st.box(cx + 3.7 * Math.cos(a), cz + 3.7 * Math.sin(a), y0 + 0.6, y0 + 2.6, 0.6, 0.6, 1, 0, SAT_HEDGE2);
     // the monument: tiled pedestal, four wing walls, black column, bowl + globe lamp
-    box(cx, cz, y0 + 0.6, y0 + 1.4, 2.0, 2.0, 1, 0, SAT_TILE);
+    box(cx, cz, y0 + 0.6, y0 + 1.4, 1.6, 1.6, 1, 0, SAT_TILE);
     for (let k = 0; k < 4; k++) {
       const a = (k / 4) * Math.PI * 2 + Math.PI / 4, tx = Math.cos(a), tz = Math.sin(a);
-      box(cx + tx * 1.9, cz + tz * 1.9, y0 + 1.4, y0 + 3.4, 0.25, 1.1, tx, tz, SAT_TILE);
-      box(cx + tx * 2.9, cz + tz * 2.9, y0 + 0.6, y0 + 2.2, 0.25, 0.6, tx, tz, SAT_TILE);
+      box(cx + tx * 1.5, cz + tz * 1.5, y0 + 1.4, y0 + 3.2, 0.22, 0.9, tx, tz, SAT_TILE);
+      box(cx + tx * 2.4, cz + tz * 2.4, y0 + 0.6, y0 + 2.0, 0.22, 0.5, tx, tz, SAT_TILE);
     }
-    box(cx, cz, y0 + 1.4, y0 + 7.5, 0.7, 0.7, 1, 0, SAT_BLACK);
+    box(cx, cz, y0 + 1.4, y0 + 7.0, 0.6, 0.6, 1, 0, SAT_BLACK);
     // bowl: an upside-down square frustum 1.4 m -> 3.4 m wide, then the lamp
-    const yb0 = y0 + 7.5, yb1 = y0 + 8.7, h0 = 0.7, h1 = 1.7;
+    const yb0 = y0 + 7.0, yb1 = y0 + 8.1, h0 = 0.6, h1 = 1.5;
     const c0 = [[-h0, -h0], [h0, -h0], [h0, h0], [-h0, h0]], c1 = [[-h1, -h1], [h1, -h1], [h1, h1], [-h1, h1]];
     for (let k = 0; k < 4; k++) {
       const m = (k + 1) % 4;
@@ -593,7 +594,7 @@ export class OsmRoadLayer {
       pr.walls.push([cx + R_OUT * Math.cos(a), cz + R_OUT * Math.sin(a), cx + R_OUT * Math.cos(b), cz + R_OUT * Math.sin(b), y0 - 0.1, 0.5]);
       pr.walls.push([cx + R_WALL * Math.cos(a), cz + R_WALL * Math.sin(a), cx + R_WALL * Math.cos(b), cz + R_WALL * Math.sin(b), y0 + 0.2, 1.8]);
     }
-    pr.boxes.push([cx, cz, y0, y0 + 8.7, 2.0, 2.0, 1, 0]);
+    pr.boxes.push([cx, cz, y0, y0 + 8.1, 1.6, 1.6, 1, 0]);
   }
 
   /** ROAD OVERPASS APPROACH (Roktim's Shimabari photo): the raised main lanes stand between vertical RHD reinforced earth walls (concrete

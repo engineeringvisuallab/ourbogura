@@ -221,8 +221,8 @@ const FRAG_COLOR = /* glsl */ `
     float wear2 = 0.72 + 0.28 * evcRdNoise(vec2(u * 3.0, s * 1.3));
     // white edge lines
     col = mix(col, vec3(0.86), evcLine(au - (hw - 0.45), 0.08) * inRoad * fadeEdge * wear2);
-    if (hw > 5.2) {
-      // arterial: double solid yellow centre line
+    if (hw > 5.2 && ${BOG ? 'false' : 'true'}) {
+      // arterial: double solid yellow centre line (Our Bogura: no yellow, the dashed white line below)
       col = mix(col, vec3(0.88, 0.68, 0.08), evcLine(au - 0.14, 0.07) * inRoad * fadeMid * wear2 * (isCityMain ? 0.0 : 1.0));
     } else {
       // collector / local: dashed yellow centre line (Our Bogura: white, and none on the narrow town streets)
@@ -282,6 +282,6 @@ export class RoadMaterial extends THREE.MeshLambertMaterial {
       // RAIN: wet asphalt (darker, shiny, puddles, rain rings)
       patchWet(shader, { darken: 0.4, gloss: 1.0, puddle: 1.0 });
     };
-    this.customProgramCacheKey = () => 'evc-road-v18-m6-m8-section' + (BOG ? '-bogura2' : '');
+    this.customProgramCacheKey = () => 'evc-road-v18-m6-m8-section' + (BOG ? '-bogura3' : '');
   }
 }
