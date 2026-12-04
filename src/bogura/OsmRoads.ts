@@ -493,7 +493,8 @@ export function serviceLane(L: OsmLine, x: number, z: number, tx: number, tz: nu
   void L;
   const nx = -tz * side, nz = tx * side;
   for (let d = 8; d <= 13; d += 0.75) {
-    const hit = segAt(x + nx * d, z + nz * d, 0.8, (o) => o.sl === true);
+    // a service lane, or (in town, where no service lanes are made) a real side road running along the highway at that distance
+    const hit = segAt(x + nx * d, z + nz * d, 0.8, (o) => o.sl === true || (o.real === true && o.c !== 0 && !o.bridge));
     if (hit && Math.abs(hit.tx * tx + hit.tz * tz) > 0.9) return { d, L: hit.L };
   }
   return null;

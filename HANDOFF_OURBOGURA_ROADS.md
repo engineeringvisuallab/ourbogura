@@ -15,6 +15,9 @@ Language: English. Update this file when a road rule changes. Roktim writes in B
   sometimes none) | carriageway 10 m | median 1 m (varies) | carriageway 10 m | gap | service lane | slope.
   The service lane is at the SAME level as the carriageway; the slope is outside the service lane. No slope at bus stands (town level).
 - Bogura - Naogaon road: 10 m. At the thana bus stands (Dhupchanchia, Santahar) 4 lanes + a service lane each side, 80 m widening tapers.
+- Highway median (Roktim's N4 photo): grass / earth between two black-white kerb lines, steel guardrail in the middle, WHITE lines
+  (no yellow). Between a carriageway and its service lane (or, in town, a side road running along it): black-white kerb + guardrail.
+- City divided roads (Sherpur / Rangpur / College / Santahar Road): red-white median kerb with trees.
 - Town main roads: footpath (2 m, kerb 18 cm) from the real asphalt edge; the ground under it is the road's own level.
 
 ## OVERPASS DESIGN STANDARD (Roktim 2026-12-04, Shimabari photos) - USE FOR EVERY OVERPASS, NOW AND IN FUTURE

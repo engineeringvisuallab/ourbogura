@@ -640,7 +640,7 @@ export class OsmRoadLayer {
   private asphalt(b: Builder, bb: Builder, L: OsmLine, pts: number[], hw: number, pr: Props): void {
     const n = pts.length / 3;
     const town = L.town === true;
-    const twin = L.c === 0 && !L.bridge && oneway(L) !== 0;
+    const twin = L.c === 0 && !L.bridge && (oneway(L) !== 0 || (L.real === true && L.div === true)); // a real carriageway is always one of a pair
     const city = twin && L.name !== null && CITY_ROADS.has(L.name);
     const rnd = hash01(Math.round(L.p[0] * 3), Math.round(L.p[1] * 3));
     const dy = (3 - L.c) * 0.012;
@@ -708,6 +708,12 @@ export class OsmRoadLayer {
             const m0 = hw + 0.35, m1 = gap / 2;
             this.flat(b, ax, az, bx, bz, nx, nz, m0, m1, 0.2, MEDIAN);
           } else if (winner && gap >= 2 * hw - 0.2) this.kerbRow(pr, ax, az, bx, bz, nx * gap / 2, nz * gap / 2, 1.0, [2, 3], 0.8);
+        } else if (L.real && L.div) {
+          // REAL DIVIDED HIGHWAY (Roktim's N4 / N5 photos): a black / white kerb along the median edge of each carriageway, grass between
+          // (road shader), a steel guardrail down the middle
+          const me = gap / 2 - (L.asph !== undefined ? Math.max(0.3, gap / 2 - L.asph) : 0.5); // the median edge from this line
+          this.kerbRow(pr, ax, az, bx, bz, nx * (me + 0.15), nz * (me + 0.15), 1.0, [0, 1], 0.9);
+          if (winner) this.rail(pr, ax, az, bx, bz, nx * gap / 2, nz * gap / 2);
         } else if (gap >= 2 * hw + 2.2) {
           // highway: black / white kerb blocks at the edge, a steel guardrail in the middle of the gap
           this.kerbRow(pr, ax, az, bx, bz, nx * (hw + 0.45), nz * (hw + 0.45), 1.25, [0, 1], 1);

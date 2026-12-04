@@ -149,12 +149,13 @@ const FRAG_COLOR = /* glsl */ `
     vec3 beyond = (isCityMain || isLocalRd) ? evcSidewalk(max(au - hw, 0.0), u, s) : gravel;
     col = mix(road, beyond, outside);
     float med = (1.0 - smoothstep(medH - 0.04, medH + 0.04, au)) * fadeMid;
-    vec3 concrete = vec3(0.56, 0.55, 0.52) + n * 0.05;
+    // Our Bogura: the median of a highway is grass / earth between the kerbs (Roktim's N4 photo), not concrete
+    vec3 concrete = ${BOG ? 'mix(vec3(0.30, 0.33, 0.18), vec3(0.42, 0.36, 0.25), evcRdNoise(vec2(u * 2.0, s * 0.7))) + n * 0.04' : 'vec3(0.56, 0.55, 0.52) + n * 0.05'};
     concrete *= 0.82 + 0.18 * smoothstep(0.0, 0.25, medH - au);
     col = mix(col, concrete, med);
     float wearD = 0.72 + 0.28 * evcRdNoise(vec2(u * 3.0, s * 1.3));
     // solid yellow line on the median side, solid white line on the kerb side, dashed white lines between the lanes of one direction
-    col = mix(col, vec3(0.88, 0.68, 0.08), evcLine(au - yAt, yW) * inRoad * fadeMid * wearD);
+    col = mix(col, ${BOG ? 'vec3(0.86)' : 'vec3(0.88, 0.68, 0.08)'}, evcLine(au - yAt, yW) * inRoad * fadeMid * wearD); // Bangladesh: white, not yellow
     col = mix(col, vec3(0.86), evcLine(au - wAt, wW) * inRoad * fadeEdge * wearD);
     float ldashD = step(fract(s / 12.0), 0.25);
     float bi = floor(v + 0.5);
@@ -281,6 +282,6 @@ export class RoadMaterial extends THREE.MeshLambertMaterial {
       // RAIN: wet asphalt (darker, shiny, puddles, rain rings)
       patchWet(shader, { darken: 0.4, gloss: 1.0, puddle: 1.0 });
     };
-    this.customProgramCacheKey = () => 'evc-road-v18-m6-m8-section' + (BOG ? '-bogura' : '');
+    this.customProgramCacheKey = () => 'evc-road-v18-m6-m8-section' + (BOG ? '-bogura2' : '');
   }
 }
