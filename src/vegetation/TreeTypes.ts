@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 /** Tree kinds and the layout of the placement data that travels from the chunk worker to the main thread. */
 export const TreeKind = {
   broadleaf: 0,
@@ -93,7 +94,9 @@ export const TREE_TRUNK: Record<number, { r: number; h: number; climb: number }>
  * Horizontal scale of a tree whose placement scale (= height scale) is `s`. Normal trees are scaled evenly. A bamboo clump above scale 1.2 (the tall
  * jungle bamboo, 3-5x taller) gets thicker only slowly, so it stays a tall slim clump instead of a 40 m wide monster.
  */
-export const treeWidth = (kind: number, s: number): number => (kind === TreeKind.bamboo && s > 1.2 ? 1.2 * Math.pow(s / 1.2, 0.4) : s);
+export const treeWidth = (kind: number, s: number): number =>
+  kind === TreeKind.bamboo ? (s > 1.2 ? 1.2 * Math.pow(s / 1.2, 0.4) : s)
+  : Config.bogura.enabled && (kind < TreeKind.fern || kind === TreeKind.gum || kind === TreeKind.gum2) ? s * Config.vegetation.bogura.width : s; // OUR BOGURA: slimmer
 
 /** Stable id of a tree inside its chunk (the same at every LOD): kind + chunk-local position rounded to 0.5 m. */
 export const treeKey = (kind: number, x: number, z: number): string => `${kind}:${Math.round(x * 2)}:${Math.round(z * 2)}`;

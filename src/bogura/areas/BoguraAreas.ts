@@ -24,8 +24,20 @@ export function areaHeight(a: AreaSpec): number {
   return h;
 }
 
+/** SATMATHA (Roktim): the mor and 100 m around it are dead flat, ground and roads, at the town street level; blends out over 60 m more. */
+const SAT_X = 8.8, SAT_Z = -2.16, SAT_R = 100, SAT_BLEND = 60;
+let satH = NaN;
+export function satmathaPad(x: number, z: number, h: number): number {
+  const dx = x - SAT_X, dz = z - SAT_Z, r2 = dx * dx + dz * dz;
+  if (r2 > (SAT_R + SAT_BLEND) * (SAT_R + SAT_BLEND)) return h;
+  if (Number.isNaN(satH)) satH = boguraDem(SAT_X, SAT_Z) + 0.35;
+  const r = Math.sqrt(r2), t = r <= SAT_R ? 0 : (r - SAT_R) / SAT_BLEND, s = t * t * (3 - 2 * t);
+  return satH * (1 - s) + h * s;
+}
+
 /** Levels `h` on the area pads (returns the new height). */
 export function areaPad(x: number, z: number, h: number): number {
+  h = satmathaPad(x, z, h);
   for (const a of AREAS) {
     const dx = x - a.cx, dz = z - a.cz;
     const r2 = dx * dx + dz * dz, R = a.radius + 4;

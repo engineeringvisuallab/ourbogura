@@ -21,26 +21,6 @@ export const Config = {
      * TOGETHER by this vector (m) to open land ~22 km west of Bogura town, so they keep their layout and stay out of the town. The real ones replace them later.
      */
     evcShift: { x: BOGURA ? -22_000 : 0, z: 0 },
-    /**
-     * EVCITY PLACES AT REAL BOGURA SPOTS (2026-12-04, Roktim: "evcity er je sob jinis cilo ... jaigamoto bosano"). Map X / Y (Y = north), metres from Satmatha.
-     * Each place keeps its own EVCity layout and is only MOVED there (and the airports turned). null = the place stays in the old evcShift bunch.
-     *  - airport:   runway centre + runway bearing (deg from north): Bogura Airport / BAF Bogura, Erulia (Roktim's Google Earth pins, runway 12/30, ~1350 m).
-     *               `block` = local x range (m, along the runway) of the terminal side: the fence and the level pad are a T (runway strip + terminal block), like the real one.
-     *               `access` = length (m) of the entrance road that carries on from the car park to the Bogura - Naogaon highway.
-     *  - airportMil: the second (military) airport with the fighters: open land west of Majhira cantonment (Bogura has one real airfield).
-     *  - army:      Majhira cantonment (24.759 N, 89.389 E), ~10 km south of Satmatha beside the Dhaka highway.
-     *  - mall:      City Mall: open land south-east of Banani mor.
-     *  - library:   City Library: beside Edward Park, south-west of Satmatha (Roktim's image; the first spot fell on the Karatoya).
-     *  - thana:     the police station prototype: Police Lines (south of town, Roktim's image), gate yaw in deg.
-     */
-    evcPlace: {
-      airport: { X: -5724, Y: 1967, bearingDeg: 120.4, block: [-500, 260] as [number, number], access: 330 },
-      airportMil: { X: 317, Y: -10390, bearingDeg: 270 },
-      army: { X: 1817, Y: -9790 },
-      mall: { X: 1884, Y: -4129 },
-      library: { X: -232, Y: -165 },
-      thana: { X: 800, Y: -2800, yawDeg: 0 },
-    } as Record<string, { X: number; Y: number; bearingDeg?: number; block?: [number, number]; access?: number; yawDeg?: number }>,
   },
   world: {
     /** EVCity: 10 km x 10 km. OUR BOGURA: one 90 km square round the whole district (the boundary is the real limit). */
@@ -541,6 +521,9 @@ export const Config = {
     /** 2026-11-20: size multiplier of the trees OUTSIDE the dense jungle (forest, open land, village trees): ordinary trees x `treeSizeOutside`, the big species (sal, segun ...) x `treeSizeOutsideBig` (so they do not get taller than ~40 m). The jungle trees keep their size (1 = no change). */
     treeSizeOutside: 1.8,
     treeSizeOutsideBig: 1.3,
+    /** OUR BOGURA (Roktim: real size, slimmer, the big trees smaller): every tree (not bamboo / undergrowth) x `mul` (palms x `palmMul`), then capped at `cap`
+     *  (big species `bigCap`, 1 = 20-30 m); the trunk and crown are `width` x as wide as the height scale. */
+    bogura: { mul: 0.62, palmMul: 0.75, cap: 1.6, bigCap: 0.85, width: 0.78 },
     /** 2026-11-21: SMALL TREES (broadleaf, oak, vase, slender lower than `maxHeight` m): only `keep` (0..1) of them are placed (a fixed share per spot, so none ever flickers or moves). 1 = all (as before), 0.25 = a quarter. Taller trees, palms, bamboo, city trees are not touched. */
     smallTrees: { maxHeight: 10, keep: 0.5 },
     /** HOMESTEADS (gram): coconut, date, palmyra palms and banana clumps stand around rural houses. `reach` = ring width (m) beyond the footprint, `chance` per 10 m cell next to the house (fades out to the edge of the ring). */

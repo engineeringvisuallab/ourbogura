@@ -12,7 +12,7 @@
  */
 import { boguraDem } from './BoguraTerrain';
 import { townAt } from './BoguraAdmin';
-import { AREAS, areaHeight } from './areas/BoguraAreas';
+import { AREAS, areaHeight, satmathaPad } from './areas/BoguraAreas';
 import { RAIL_LINES } from './BoguraRailData';
 import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
 import { FOOT_W, OSM_TILE, footInner, hasFootpath, loadTile, loadedTile, tileKnown, type OsmLine } from './OsmRoads';
@@ -24,6 +24,7 @@ const SIDE = 0.5; // embankment side slope (drop per metre)
 let meshMode = false;
 export function setRoadLiftMeshMode(on: boolean): void { meshMode = on; }
 const RAMP = 0.06; // grade of a smaller road climbing to a bigger one
+const HWY_RAMP = 0.025; // grade of a highway / service lane changing level (entering town, an overpass approach is separate)
 const SEG = 8; // densify step of the road graph (m)
 const JOIN = 2.5;
 const END_JOIN = 6;
@@ -169,6 +170,7 @@ function topAt(L: OsmLine, x: number, z: number): number {
     const r = Math.hypot(x - a.cx, z - a.cz);
     if (r < a.radius + 150) T = areaHeight(a) + (T - areaHeight(a)) * smooth(a.radius - 10, a.radius + 150, r);
   }
+  T = satmathaPad(x, z, T);
   return T;
 }
 
@@ -193,7 +195,7 @@ export function roadSurfaceAt(x: number, z: number, out: { s: number; c: number 
   const a = T.grid.get((Math.floor(x / SC) + 32768) * 65536 + (Math.floor(z / SC) + 32768));
   if (!a) return false;
   const g = T.segs;
-  let best = -1e9, top = -1e9, cov = 0;
+  let best = -1e9, top = -1e9, topD = 1e9, cov = 0;
   for (let n = 0; n < a.length; n++) {
     const o = a[n] * SEGF;
     const ax = g[o], az = g[o + 1], dx = g[o + 2] - ax, dz = g[o + 3] - az, hw = g[o + 6], reach = g[o + 7], ha = g[o + 8];
@@ -205,7 +207,7 @@ export function roadSurfaceAt(x: number, z: number, out: { s: number; c: number 
     if (d > reach) continue;
     const S = g[o + 4] + (g[o + 5] - g[o + 4]) * t - g[o + 9] * Math.max(0, d - hw);
     if (S > best) best = S;
-    if (d <= ha && S > top) top = S; // on a carriageway: that road's own surface, never another road's side slope
+    if (d <= ha && (d < topD - 0.5 || (d < topD + 0.5 && S > top))) { top = S; topD = d; } // on a carriageway: the NEAREST road's own plane (Roktim: the pavement is one plane; a max over the segments of a bend tilted it), never another road's side slope
     const c = d <= hw ? 1 : d >= hw + COVER ? 0 : 1 - smooth(hw, hw + COVER, d);
     if (c > cov) cov = c;
   }
@@ -375,7 +377,9 @@ function computeLift(ti: number, tj: number): Surf {
     for (let k = 0; k < q.nb.length; k++) {
       const o = q.nb[k];
       if (done[o]) continue;
-      const v = q.V - RAMP * q.w[k];
+      const Lo = nodes[o].L;
+      const hwy = (Lo.c === 0 || Lo.sl) && overpassRaise(q.x, q.z) === 0 && overpassRaise(nodes[o].x, nodes[o].z) === 0;
+      const v = q.V - (hwy ? HWY_RAMP : RAMP) * q.w[k]; // highways / service lanes: long gentle grades (Roktim: smooth)
       if (v > nodes[o].V) { nodes[o].V = v; push(o); }
     }
   }
@@ -385,7 +389,11 @@ function computeLift(ti: number, tj: number): Surf {
   for (const ids of lineNodes) {
     if (ids.length < 3) continue;
     const v = ids.map((id) => nodes[id].V);
-    for (let pass = 0; pass < 4; pass++) {
+    const L0 = nodes[ids[0]].L;
+    const hwy = L0.c === 0 || !!L0.sl;
+    const passes = hwy ? 30 : 4; // highways / service lanes: long smooth vertical curves (Roktim); an overpass ramp keeps its shape (pinned)
+    for (const id of ids) if ((hwy && overpassRaise(nodes[id].x, nodes[id].z) > 0) || Math.hypot(nodes[id].x - 8.8, nodes[id].z + 2.16) < 100) pinned[id] = 1; // Satmatha: dead flat
+    for (let pass = 0; pass < passes; pass++) {
       const w = v.slice();
       for (let k = 1; k + 1 < ids.length; k++) if (!pinned[ids[k]]) w[k] = (v[k - 1] + 2 * v[k] + v[k + 1]) / 4;
       for (let k = 0; k < v.length; k++) v[k] = w[k];

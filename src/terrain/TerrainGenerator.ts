@@ -29,7 +29,7 @@ import { BigWater } from './BigWater';
 import { RiverReconnect } from './RiverReconnect';
 import { CENTRE_ROADS } from '../roads/debug/RoadCentreData';
 import { boguraDem, boguraRiver } from '../bogura/BoguraTerrain';
-import { areaPad } from '../bogura/areas/BoguraAreas';
+import { areaPad, satmathaPad } from '../bogura/areas/BoguraAreas';
 import { roadSurfaceAt } from '../bogura/RoadLift';
 import { HOUSING_STREETS } from '../roads/debug/HousingStreetData';
 
@@ -293,22 +293,14 @@ export class TerrainGenerator {
     this.sampleGround(x, z, out);
     if (Config.bogura.enabled) {
       out.h = areaPad(x, z, out.h);
-      // EVCITY PLACES AT REAL BOGURA SPOTS (Config.bogura.evcPlace): their level pads. Before the road surface below, so every real road keeps its own level across them.
-      if (this.padsReady) {
-        if (this.airport.near(x, z)) out.h = this.airport.height(x, z, out.h);
-        if (this.airportSea.near(x, z)) out.h = this.airportSea.height(x, z, out.h);
-        if (this.army.near(x, z)) out.h = this.army.height(x, z, out.h);
-        if (this.mall.near(x, z)) out.h = this.mall.height(x, z, out.h);
-        if (this.library.near(x, z)) out.h = this.library.height(x, z, out.h);
-        if (this.protoBuilding.near(x, z)) out.h = this.protoBuilding.height(x, z, out.h);
-      }
       // ROADS ON THE GROUND (RoadLift.ts): on a road the ground IS the smooth road surface (cut or fill, so no bumps under the wheels),
       // blended to the natural ground just outside it; the embankment side slopes stand above the fields
       if (roadSurfaceAt(x, z, ROAD_SURF)) {
-        const roadH = this.baseHeightAt(x, z) + (ROAD_SURF.s - boguraDem(x, z));
+        const roadH = ROAD_SURF.s; // the exact road plane: no micro relief under the pavement (Roktim: smooth, the pavement's ground is a plane)
         const fill = Math.max(out.h, roadH);
         out.h = fill + (roadH - fill) * ROAD_SURF.c;
       }
+      out.h = satmathaPad(x, z, out.h); // Satmatha + 100 m: dead flat, roads too (Roktim)
       this.roads.apply(x, z, out);
       return;
     } // OUR BOGURA: real ground + rivers + the real-area pads (no EVCity pads)

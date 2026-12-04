@@ -100,7 +100,7 @@ export class TreeChunkBuilder {
       dummy.position.set(data[o], data[o + 1], data[o + 2]);
       dummy.rotation.set(0, data[o + 4], 0);
       const sc = data[o + 3];
-      const wd = treeKind === TreeKind.bamboo ? treeWidth(treeKind, sc) : sc; // tall jungle bamboo: height scale sc, slimmer width
+      const wd = treeWidth(treeKind, sc); // tall jungle bamboo / OUR BOGURA trees: height scale sc, slimmer width
       dummy.scale.set(wd, sc, wd);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);

@@ -56,5 +56,9 @@ Language: English. Update this file when a road rule changes. Roktim writes in B
   carriageway deck collider. Use this for every future overpass.
 - Satmatha: roundabout ring R 11.5 m + links from every road end within 30 m (make_bogura_roads.py), island colliders (paver ring,
   garden). City roads: per point `townAt` -> ground level (0.25-0.5 m) for normal roads and service lanes.
+- PAVEMENT = PLANE (Roktim): on a road the ground is exactly the road surface S (TerrainGenerator.sample: no 0.35 m micro relief under
+  the pavement); RoadLift.roadSurfaceAt takes the NEAREST segment's own plane (a max over a bend's segments tilted it). Highways and
+  service lanes: 30 smoothing passes (overpass ramps pinned), level changes at 2.5 % (HWY_RAMP).
+- SATMATHA FLAT: `satmathaPad` (BoguraAreas) levels the mor + 100 m (blend 60 m) at DEM + 0.35, applied after the roads too.
 - The 5 other overpasses are not checked by eye yet.
 - AI cars still drive straight across the Satmatha pad (no roundabout routing yet); the island is solid. Engineering sites not wanted; mall / library / thana parked.
