@@ -22,6 +22,9 @@ export interface AirportSite {
   causeway?: number;
   /** Adds a military apron (hardstands for 4 fighters) with hardened shelters on the east side (local +x) of the apron. */
   military?: boolean;
+  /** OUR BOGURA (Bogura Airport, Erulia): local x range [x0, x1] of the terminal block. Set: the fence and the level pad are a T, the runway strip
+   * (full length, out to 30 m past the parallel taxiway) + this block on the terminal side, like the real airfield; missing = one big rectangle. */
+  block?: [number, number];
 }
 
 export interface Rect { cx: number; cz: number; w: number; d: number }
@@ -69,6 +72,8 @@ export interface AirportPlan {
   /** aircraft/helicopter start points (local coords) */
   spawns: { runwayStart: { x: number; z: number; yaw: number }; helipad: { x: number; z: number } };
   pad: AirportPad;
+  /** The level ground in the LOCAL frame: one rectangle (= pad), or the T of `site.block` (runway strip + terminal block). */
+  padParts: Rect[];
   /** The access causeway in the LOCAL frame (road + shoulders, levelled like the pad); z0 === z1 when there is none. */
   causeway: { x0: number; x1: number; z0: number; z1: number };
 }
@@ -210,11 +215,20 @@ export function createAirportPlan(partial: Partial<AirportSite> = {}): AirportPl
 
   // ---- fence (gap at the entrance road)
   const g = S.fence.entranceGap;
-  fence.push({ x0: bounds.minX, z0: bounds.minZ, x1: bounds.maxX, z1: bounds.minZ });
-  fence.push({ x0: bounds.minX, z0: bounds.minZ, x1: bounds.minX, z1: bounds.maxZ });
-  fence.push({ x0: bounds.maxX, z0: bounds.minZ, x1: bounds.maxX, z1: bounds.maxZ });
-  fence.push({ x0: bounds.minX, z0: bounds.maxZ, x1: -g, z1: bounds.maxZ });
-  fence.push({ x0: g, z0: bounds.maxZ, x1: bounds.maxX, z1: bounds.maxZ });
+  const blk = site.block;
+  const stripZ1 = taxiZ + tw / 2 + 30; // T fence: the runway strip ends 30 m past the parallel taxiway
+  if (blk) {
+    // OUR BOGURA: T-shaped fence (runway strip + terminal block [blk[0], blk[1]] on the terminal side)
+    const pts: [number, number][] = [[bounds.minX, bounds.minZ], [bounds.maxX, bounds.minZ], [bounds.maxX, stripZ1], [blk[1], stripZ1], [blk[1], bounds.maxZ], [g, bounds.maxZ]];
+    const pts2: [number, number][] = [[-g, bounds.maxZ], [blk[0], bounds.maxZ], [blk[0], stripZ1], [bounds.minX, stripZ1], [bounds.minX, bounds.minZ]];
+    for (const l of [pts, pts2]) for (let i = 0; i + 1 < l.length; i++) fence.push({ x0: l[i][0], z0: l[i][1], x1: l[i + 1][0], z1: l[i + 1][1] });
+  } else {
+    fence.push({ x0: bounds.minX, z0: bounds.minZ, x1: bounds.maxX, z1: bounds.minZ });
+    fence.push({ x0: bounds.minX, z0: bounds.minZ, x1: bounds.minX, z1: bounds.maxZ });
+    fence.push({ x0: bounds.maxX, z0: bounds.minZ, x1: bounds.maxX, z1: bounds.maxZ });
+    fence.push({ x0: bounds.minX, z0: bounds.maxZ, x1: -g, z1: bounds.maxZ });
+    fence.push({ x0: g, z0: bounds.maxZ, x1: bounds.maxX, z1: bounds.maxZ });
+  }
 
   // ---- markings: runway
   const white = (r: Rect, layer: 0 | 1 | 2 = 0): void => { markings.push({ ...r, color: 'white', layer }); };
@@ -334,9 +348,10 @@ export function createAirportPlan(partial: Partial<AirportSite> = {}): AirportPl
   const padRect = span(bounds.minX, bounds.maxX, bounds.minZ, bounds.maxZ);
   const wc = localToWorld(site, padRect.cx, padRect.cz);
   const pad: AirportPad = { ...padRect, worldX: wc.x, worldZ: wc.z, y: site.groundY, blend: 60 };
+  const padParts: Rect[] = blk ? [span(bounds.minX, bounds.maxX, bounds.minZ, stripZ1), span(blk[0], blk[1], bounds.minZ, bounds.maxZ)] : [padRect];
 
   return {
     site, runway: { length: L, width: W, designators: S.runway.designators }, bounds,
-    pavements, markings, buildings, poles, windsock, fence, lights, helipad, entrance, spawns, pad, causeway,
+    pavements, markings, buildings, poles, windsock, fence, lights, helipad, entrance, spawns, pad, padParts, causeway,
   };
 }

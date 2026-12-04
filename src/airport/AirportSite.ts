@@ -1,4 +1,5 @@
 import { Config } from '../core/Config';
+import { evcHeadingOf, evcPlaceOf, evcShiftOf } from '../bogura/EvcPlaces';
 // STAGE B: where an airport stands in the world, plus the level pad it needs.
 // Pure numbers + one height function (no three.js / DOM), so the terrain generator and its worker can use it safely.
 // Only the land the airport really needs is levelled: the module's own pad (runway, taxiway, apron, terminal, hangars, fence) + a soft skirt.
@@ -21,20 +22,25 @@ export interface AirportDef {
   causewayBlend: number;
   /** A military apron + shelters (see AirportPlan). */
   military: boolean;
+  /** OUR BOGURA: local x range of the terminal block: the fence + level pad are a T (runway strip + this block) instead of one big rectangle. */
+  block?: [number, number];
 }
 
 /** The old airport: runway centre, heading 0 = runway runs west-east, terminal + parking on the SOUTH side (towards the railway station). */
-export const AIRPORT_POS = { cx: 2500 + Config.bogura.evcShift.x, cz: -4000 + Config.bogura.evcShift.z, heading: 0, seed: 1 };
-export const OLD_AIRPORT_DEF: AirportDef = { ...AIRPORT_POS, blend: 60, minFloor: null, causeway: 0, causewayBlend: 30, military: false };
+// OUR BOGURA (Config.bogura.evcPlace.airport): the real Bogura Airport at Erulia, runway 12/30 turned to its real bearing, T-shaped fence + pad, entrance road to the highway
+const AP_SH = evcShiftOf('airport', 2500, -4000), AP_REAL = evcPlaceOf('airport');
+export const AIRPORT_POS = { cx: 2500 + AP_SH.x, cz: -4000 + AP_SH.z, heading: evcHeadingOf('airport', 0), seed: 1 };
+export const OLD_AIRPORT_DEF: AirportDef = { ...AIRPORT_POS, blend: 60, minFloor: null, causeway: AP_REAL?.access ?? 0, causewayBlend: 30, military: false, block: AP_REAL?.block };
 
 /**
  * The SEA AIRPORT: reclaimed land in the sea just south of the south coast, between the island and the seaport (~3.7 km from the city centre).
  * Heading PI: the runway still runs west-east but the terminal, parking and causeway road face NORTH, towards the shore.
  */
-export const SEA_AIRPORT_POS = { cx: 180 + Config.bogura.evcShift.x, cz: 3670 + Config.bogura.evcShift.z, heading: Math.PI, seed: 2 };
+const MIL_SH = evcShiftOf('airportMil', 180, 3670);
+export const SEA_AIRPORT_POS = { cx: 180 + MIL_SH.x, cz: 3670 + MIL_SH.z, heading: evcHeadingOf('airportMil', Math.PI), seed: 2 };
 /** Height (m above sea level) of the reclaimed platform and its causeway. */
 export const SEA_AIRPORT_FLOOR = 5;
-export const SEA_AIRPORT_DEF: AirportDef = { ...SEA_AIRPORT_POS, blend: 80, minFloor: SEA_AIRPORT_FLOOR, causeway: 250, causewayBlend: 30, military: true };
+export const SEA_AIRPORT_DEF: AirportDef = { ...SEA_AIRPORT_POS, blend: 80, minFloor: Config.bogura.enabled ? null : SEA_AIRPORT_FLOOR, causeway: Config.bogura.enabled ? 0 : 250, causewayBlend: 30, military: true }; // OUR BOGURA: on land, no causeway
 
 /** The pad is sunk a little so the pavement (0.04+ m above the floor) never floats above the ground. */
 export const AIRPORT_PAD_SINK = 0.03;
@@ -44,7 +50,7 @@ const smoothstep = (a: number, b: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-export const airportPlanOf = (d: AirportDef): AirportPlan => createAirportPlan({ cx: d.cx, cz: d.cz, heading: d.heading, groundY: 0, seed: d.seed, causeway: d.causeway, military: d.military });
+export const airportPlanOf = (d: AirportDef): AirportPlan => createAirportPlan({ cx: d.cx, cz: d.cz, heading: d.heading, groundY: 0, seed: d.seed, causeway: d.causeway, block: d.block, military: d.military });
 
 export class AirportSite {
   /** The layout (groundY is 0 here: the model is lifted to `floorY` when it is placed). */
@@ -57,18 +63,16 @@ export class AirportSite {
     if (def.minFloor !== null) this.floorY = def.minFloor;
   }
 
-  /** World rectangle of the pad (heading 0 or PI, so it is axis-aligned). */
+  /** World rectangle round the pad (axis-aligned; OUR BOGURA: the turned Erulia airport -> the box round its turned pad). */
   get rect(): { x0: number; x1: number; z0: number; z1: number } {
-    const p = this.plan.pad;
-    return { x0: p.worldX - p.w / 2, x1: p.worldX + p.w / 2, z0: p.worldZ - p.d / 2, z1: p.worldZ + p.d / 2 };
+    const p = this.plan.pad, h = this.plan.site.heading, c = Math.abs(Math.cos(h)), s = Math.abs(Math.sin(h));
+    const hx = (p.w / 2) * c + (p.d / 2) * s, hz = (p.w / 2) * s + (p.d / 2) * c;
+    return { x0: p.worldX - hx, x1: p.worldX + hx, z0: p.worldZ - hz, z1: p.worldZ + hz };
   }
 
-  /** Distance outside the pad rectangle (0 inside). */
+  /** Distance outside the level pad (0 inside): the pad rectangle, or the T of plan.padParts. */
   private outside(x: number, z: number): number {
-    const l = worldToLocal(this.plan.site, x, z);
-    const dx = Math.max(0, Math.abs(l.x - this.plan.pad.cx) - this.plan.pad.w / 2);
-    const dz = Math.max(0, Math.abs(l.z - this.plan.pad.cz) - this.plan.pad.d / 2);
-    return Math.hypot(dx, dz);
+    return outsideParts(this.plan, x, z);
   }
 
   /** Distance outside the causeway strip (0 inside); a big number when there is no causeway. */
@@ -98,10 +102,23 @@ export class AirportSite {
   }
 }
 
+/** Distance (m) outside the level ground of a plan (0 inside). */
+function outsideParts(plan: AirportPlan, x: number, z: number): number {
+  const l = worldToLocal(plan.site, x, z);
+  let best = Infinity;
+  for (const p of plan.padParts) {
+    const dx = Math.max(0, Math.abs(l.x - p.cx) - p.w / 2);
+    const dz = Math.max(0, Math.abs(l.z - p.cz) - p.d / 2);
+    const d = Math.hypot(dx, dz);
+    if (d < best) best = d;
+  }
+  return best;
+}
+
 function keepoutOf(plan: AirportPlan, x: number, z: number): boolean {
   const l = worldToLocal(plan.site, x, z);
-  const p = plan.pad, c = plan.causeway;
-  if (Math.abs(l.x - p.cx) <= p.w / 2 + 30 && Math.abs(l.z - p.cz) <= p.d / 2 + 30) return true;
+  const c = plan.causeway;
+  if (outsideParts(plan, x, z) <= 30) return true;
   return c.z1 > c.z0 && l.x >= c.x0 - 30 && l.x <= c.x1 + 30 && l.z >= c.z0 - 30 && l.z <= c.z1 + 30;
 }
 

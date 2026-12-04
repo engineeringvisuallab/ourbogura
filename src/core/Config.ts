@@ -21,6 +21,26 @@ export const Config = {
      * TOGETHER by this vector (m) to open land ~22 km west of Bogura town, so they keep their layout and stay out of the town. The real ones replace them later.
      */
     evcShift: { x: BOGURA ? -22_000 : 0, z: 0 },
+    /**
+     * EVCITY PLACES AT REAL BOGURA SPOTS (2026-12-04, Roktim: "evcity er je sob jinis cilo ... jaigamoto bosano"). Map X / Y (Y = north), metres from Satmatha.
+     * Each place keeps its own EVCity layout and is only MOVED there (and the airports turned). null = the place stays in the old evcShift bunch.
+     *  - airport:   runway centre + runway bearing (deg from north): Bogura Airport / BAF Bogura, Erulia (Roktim's Google Earth pins, runway 12/30, ~1350 m).
+     *               `block` = local x range (m, along the runway) of the terminal side: the fence and the level pad are a T (runway strip + terminal block), like the real one.
+     *               `access` = length (m) of the entrance road that carries on from the car park to the Bogura - Naogaon highway.
+     *  - airportMil: the second (military) airport with the fighters: open land west of Majhira cantonment (Bogura has one real airfield).
+     *  - army:      Majhira cantonment (24.759 N, 89.389 E), ~10 km south of Satmatha beside the Dhaka highway.
+     *  - mall:      City Mall: open land south-east of Banani mor.
+     *  - library:   City Library: beside Edward Park, south-west of Satmatha (Roktim's image; the first spot fell on the Karatoya).
+     *  - thana:     the police station prototype: Police Lines (south of town, Roktim's image), gate yaw in deg.
+     */
+    evcPlace: {
+      airport: { X: -5724, Y: 1967, bearingDeg: 120.4, block: [-500, 260] as [number, number], access: 330 },
+      airportMil: { X: 317, Y: -10390, bearingDeg: 270 },
+      army: { X: 1817, Y: -9790 },
+      mall: { X: 1884, Y: -4129 },
+      library: { X: -232, Y: -165 },
+      thana: { X: 800, Y: -2800, yawDeg: 0 },
+    } as Record<string, { X: number; Y: number; bearingDeg?: number; block?: [number, number]; access?: number; yawDeg?: number }>,
   },
   world: {
     /** EVCity: 10 km x 10 km. OUR BOGURA: one 90 km square round the whole district (the boundary is the real limit). */

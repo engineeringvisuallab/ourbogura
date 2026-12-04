@@ -1,0 +1,16 @@
+Our Bogura v0.2 - EVCity places at real Bogura spots + town buildings (2026-12-04)
+
+Copy everything in this zip over your ourbogura folder (same paths, overwrite). Nothing to delete. Put it on top of the latest road zip (median).
+npm run build passes (tsc + vite).
+
+What changed
+1. The 1,886 EVCity houses that stood at their old EVCity spots round Satmatha are gone; instead ~37,000 EVCity buildings stand in rows along the
+   real streets: shop rows on the main roads (Sherpur / Rangpur / College / Santahar Road, the highways in town), houses and flats on the town streets,
+   thinner houses on the lanes. Greater Bogura town + every Paurashava town (Sherpur, Dhunat, Gabtali, Santahar ...). Made by tools/make_bogura_town.py
+   -> src/bogura/town/BoguraTownData.ts (run it again after a road change: python3 tools/make_bogura_town.py .).
+2. Bogura Airport at Erulia: runway turned to its real bearing (12/30), centred on Roktim's Google Earth pins, T-shaped fence + level ground,
+   entrance road down to the Naogaon highway.
+3. The other EVCity places (they were bunched 22 km west): army camp -> Majhira cantonment, the 2nd (military) airport with the fighters -> open land
+   west of Majhira, City Mall -> south-east of Banani mor, City Library -> beside Edward Park, police station prototype -> Police Lines,
+   EVCity hospital -> Shaheed Ziaur Rahman Medical College. All in Config.bogura.evcPlace (map X / Y): change a number there to move one.
+4. These places get their level ground again (they had none in Our Bogura); trees and grass keep off them and off every building.

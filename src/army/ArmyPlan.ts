@@ -1,4 +1,4 @@
-import { Config } from '../core/Config';
+import { evcShiftOf } from '../bogura/EvcPlaces';
 // ARMY CAMP: pure layout data (no three.js / DOM), so the terrain generator, its worker, the zone map and the model can all use it.
 // Local frame (same as the airport): +X east, +Z south (the main gate is on the SOUTH side, towards the railway), +Y up. Lengths in metres.
 // The camp stands where the old international airport used to be (north-east, inside the big military reservation, see WorldZones ARMY).
@@ -17,7 +17,8 @@ export function srgb(hex: number): RGB {
  * Centre of the camp compound (world metres): the flat low land at the foot of the big hill in the north-west (about 3 m of relief over the whole compound,
  * west of the river, south of the hill). The camp was fitted to that patch of land, see K below.
  */
-export const ARMY_POS = { cx: -1600 + Config.bogura.evcShift.x, cz: -2920 + Config.bogura.evcShift.z, heading: 0 };
+const ARMY_SH = evcShiftOf('army', -1600, -2920); // OUR BOGURA: Majhira cantonment (Config.bogura.evcPlace.army)
+export const ARMY_POS = { cx: -1600 + ARMY_SH.x, cz: -2920 + ARMY_SH.z, heading: 0 };
 
 /** The layout was drawn for a 380 x 250 m fence; K squeezes the POSITIONS (not the buildings) so the compound fits the 300 x 200 m fence of the real site. */
 export const ARMY_K = 0.79;

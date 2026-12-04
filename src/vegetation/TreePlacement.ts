@@ -1,5 +1,6 @@
 import { onOsmRoad } from '../bogura/OsmRoads';
 import { nearFleet } from '../bogura/Fleet';
+import { townBuiltAt } from '../bogura/town/TownBlock';
 import { Land, landAt, landBlocked } from '../bogura/land/Land';
 import { roadsideTrees } from '../bogura/RoadsideTrees';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
@@ -191,8 +192,14 @@ export class TreePlacer {
     return false;
   }
 
+  /** OUR BOGURA: the EVCity places at their real Bogura spots (airports, army camp, mall, library, thana): no trees on them. */
+  private onEvcPlace(x: number, z: number): boolean {
+    const g = this.gen;
+    return g.airport.contains(x, z, 6) || g.airportSea.contains(x, z, 6) || g.army.contains(x, z, 4) || g.mall.contains(x, z, 4) || g.library.contains(x, z, 3) || g.protoBuilding.contains(x, z, 3);
+  }
+
   private nearRoad(x: number, z: number): boolean {
-    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5) || nearFleet(x, z) || landBlocked(x, z); // OUR BOGURA: the OSM roads + the real areas (none of the EVCity plots exist)
+    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5) || nearFleet(x, z) || landBlocked(x, z) || townBuiltAt(x, z, 2) || this.onEvcPlace(x, z); // OUR BOGURA: the OSM roads + the real areas + the town buildings + the EVCity places
     // STAGE 12: nothing grows in the railway corridor (embankment / cutting slopes, viaduct footprint, railway land)
     if (this.gen.railForm.inCorridor(x, z, 3)) return true;
     if (inPark(x, z, 1)) return true; // the Central station park has its own planted trees (parkTreesInChunk)

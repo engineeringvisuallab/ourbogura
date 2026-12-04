@@ -39,7 +39,13 @@ Language: English. Update this file when a road rule changes. Roktim writes in B
 - Service lanes: rickshaw and CNG; car / jeep very rare. Village and other small roads: few cars / jeeps.
 - Code: `TrafficManager.pickSpecOsm`, `osmAllowed`.
 
+## City mors
+- SATMATHA (done 2026-12-04, Roktim's 3 photos): round island at the centre of the seven-road junction pad (8.8, -2.2): paver ring r 10.5 m
+  with a yellow kerb and orange seats, white wall r 8 m with a steel railing, river-stone garden with hedges, monument (tiled pedestal +
+  4 wing walls, black column, bowl + white globe lamp). Code: `OsmRoadLayer.satmatha`. Buildings stay 45 m clear (other thread).
+- Matidali and the other 4 mors: wait for Roktim's images.
+
 ## Open
 - Shimabari west service lane: a piece made from an old village road still bends in plan near the wall (check in the game).
 - The 5 other overpasses are not checked by eye yet.
-- Six city mors (Satmatha, Matidali ...) wait for Roktim's images. Engineering sites not wanted; mall / library / thana parked.
+- AI cars still drive straight across the Satmatha pad (no roundabout routing yet); the island is solid. Engineering sites not wanted; mall / library / thana parked.

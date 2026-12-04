@@ -55,7 +55,19 @@ const CONCRETE = col(0xaaa79f);
 const PARAPET = col(0xcfccc3);
 const PIER = col(0x9e9b93);
 const RE_WALL = col(0xb8b2a4);
-const SLAB = col(0x9c9a94); // overpass approach: concrete strip between the asphalt and the wall
+const SLAB = col(0x9c9a94);
+/** Satmatha mor (the round island at the centre of the seven-road junction pad, BoguraRoadData pad at (8.8, -2.2)). */
+const SATMATHA = { x: 8.8, z: -2.16 };
+const SAT_KERB = col(0xd9b23a);
+const SAT_PAVER = col(0xa29d93);
+const SAT_SEAT = col(0xe08a2e);
+const SAT_WHITE = col(0xeeeeea);
+const SAT_STONE = col(0x8f8577);
+const SAT_HEDGE = col(0x3f7a2e);
+const SAT_HEDGE2 = col(0x2f6526);
+const SAT_TILE = col(0xd8b48c);
+const SAT_BLACK = col(0x202226);
+const SAT_BOWL = col(0xbcbcb6); // overpass approach: concrete strip between the asphalt and the wall
 const EARTH = col(0x8a7558);
 
 function noiseTexture(): THREE.CanvasTexture {
@@ -377,6 +389,7 @@ export class OsmRoadLayer {
     // draw order: small roads first, main roads on top (same height, later = drawn over by polygon order within one mesh)
     const lines = [...t.lines].sort((a, c) => c.c - a.c);
     for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb, pr);
+    if (Math.floor(SATMATHA.x / OSM_TILE) === t.i && Math.floor(SATMATHA.z / OSM_TILE) === t.j) this.satmatha(pr);
     const mesh = new THREE.Mesh(b.geometry(), this.mat);
     this.addProps(mesh, pr);
     const body = this.colliders(pr);
@@ -501,6 +514,86 @@ export class OsmRoadLayer {
     this.surface(b, L, pts, bb, pr);
     if (L.real && L.c === 0 && !L.sl && !L.bridge) this.approachWalls(L, pts, pr);
     if (L.bridge && L.c === 0 && n >= 2 && isOverpass(pts[0], pts[2], pts[(n - 1) * 3], pts[(n - 1) * 3 + 2])) this.overpass(L, pts, hw, pr);
+  }
+
+  /**
+   * SATMATHA MOR (Roktim's photos): the round island in the middle of the seven-road junction pad. Grey paver ring with a yellow kerb and
+   * orange curved seats, a low white wall with a steel railing, a garden of river stones and hedges, and the monument in the middle: a tiled
+   * pedestal with four wing walls, a black tiled column and a wide bowl with a white globe lamp on top.
+   */
+  private satmatha(pr: Props): void {
+    const { x: cx, z: cz } = SATMATHA;
+    // the pad is draped on the ground, which is not quite flat here: the island stands on the highest point of its outline
+    let g = this.ground(cx, cz);
+    for (let k = 0; k < 16; k++) g = Math.max(g, this.ground(cx + 10.5 * Math.cos((k / 16) * Math.PI * 2), cz + 10.5 * Math.sin((k / 16) * Math.PI * 2)));
+    const y0 = g + LIFT;
+    const st = pr.st;
+    const N = 48;
+    const P = (r: number, a: number, y: number): number[] => [cx + r * Math.cos(a), y, cz + r * Math.sin(a)];
+    const both = (a: number[], b: number[], c: number[], d: number[], col: THREE.Color): void => st.quad1(a, b, c, d, col);
+    // a box with its top cap (Builder.box has only the sides)
+    const box = (x: number, z: number, ya: number, yb: number, hx: number, hz: number, tx: number, tz: number, col: THREE.Color): void => {
+      st.box(x, z, ya, yb, hx, hz, tx, tz, col);
+      const nx = -tz, nz = tx;
+      const Q = (u: number, v: number): number[] => [x + nx * u + tx * v, yb, z + nz * u + tz * v];
+      st.quad1(Q(-hx, -hz), Q(hx, -hz), Q(hx, hz), Q(-hx, hz), col);
+    };
+    const ring = (r0: number, r1: number, y: number, col: THREE.Color): void => {
+      for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2, b = ((k + 1) / N) * Math.PI * 2; both(P(r0, a, y), P(r0, b, y), P(r1, b, y), P(r1, a, y), col); }
+    };
+    const wall = (r: number, ya: number, yb: number, col: THREE.Color): void => {
+      for (let k = 0; k < N; k++) { const a = (k / N) * Math.PI * 2, b = ((k + 1) / N) * Math.PI * 2; both(P(r, a, ya), P(r, b, ya), P(r, b, yb), P(r, a, yb), col); }
+    };
+    const R_OUT = 10.5, R_WALL = 8.0;
+    // paver ring + yellow kerb
+    wall(R_OUT, y0 - 0.1, y0 + 0.2, SAT_KERB);
+    ring(R_WALL, R_OUT, y0 + 0.2, SAT_PAVER);
+    // orange curved seats round the wall
+    for (let k = 0; k < 10; k++) {
+      const a = ((k + 0.5) / 10) * Math.PI * 2, x = cx + 9.4 * Math.cos(a), z = cz + 9.4 * Math.sin(a);
+      box(x, z, y0 + 0.2, y0 + 0.65, 0.3, 1.2, -Math.sin(a), Math.cos(a), SAT_SEAT);
+    }
+    // low white wall + steel railing
+    wall(R_WALL, y0 + 0.2, y0 + 1.0, SAT_WHITE);
+    wall(R_WALL - 0.3, y0 + 0.6, y0 + 1.0, SAT_WHITE);
+    ring(R_WALL - 0.3, R_WALL, y0 + 1.0, SAT_WHITE);
+    for (let k = 0; k < 36; k++) {
+      const a = (k / 36) * Math.PI * 2;
+      box(cx + (R_WALL - 0.15) * Math.cos(a), cz + (R_WALL - 0.15) * Math.sin(a), y0 + 1.0, y0 + 2.0, 0.03, 0.03, 1, 0, STEEL);
+    }
+    for (const h of [1.45, 1.95]) wall(R_WALL - 0.15, y0 + h, y0 + h + 0.05, STEEL);
+    // garden: river stones, a hedge ring and a few bushes
+    ring(0, R_WALL - 0.3, y0 + 0.6, SAT_STONE);
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2, x = cx + 6.6 * Math.cos(a), z = cz + 6.6 * Math.sin(a);
+      box(x, z, y0 + 0.6, y0 + 1.5, 0.7, 1.2, -Math.sin(a), Math.cos(a), k % 2 ? SAT_HEDGE : SAT_HEDGE2);
+    }
+    for (const a of [0.5, 2.1, 3.7, 5.2]) st.box(cx + 4.3 * Math.cos(a), cz + 4.3 * Math.sin(a), y0 + 0.6, y0 + 2.8, 0.7, 0.7, 1, 0, SAT_HEDGE2);
+    // the monument: tiled pedestal, four wing walls, black column, bowl + globe lamp
+    box(cx, cz, y0 + 0.6, y0 + 1.4, 2.0, 2.0, 1, 0, SAT_TILE);
+    for (let k = 0; k < 4; k++) {
+      const a = (k / 4) * Math.PI * 2 + Math.PI / 4, tx = Math.cos(a), tz = Math.sin(a);
+      box(cx + tx * 1.9, cz + tz * 1.9, y0 + 1.4, y0 + 3.4, 0.25, 1.1, tx, tz, SAT_TILE);
+      box(cx + tx * 2.9, cz + tz * 2.9, y0 + 0.6, y0 + 2.2, 0.25, 0.6, tx, tz, SAT_TILE);
+    }
+    box(cx, cz, y0 + 1.4, y0 + 7.5, 0.7, 0.7, 1, 0, SAT_BLACK);
+    // bowl: an upside-down square frustum 1.4 m -> 3.4 m wide, then the lamp
+    const yb0 = y0 + 7.5, yb1 = y0 + 8.7, h0 = 0.7, h1 = 1.7;
+    const c0 = [[-h0, -h0], [h0, -h0], [h0, h0], [-h0, h0]], c1 = [[-h1, -h1], [h1, -h1], [h1, h1], [-h1, h1]];
+    for (let k = 0; k < 4; k++) {
+      const m = (k + 1) % 4;
+      both([cx + c0[k][0], yb0, cz + c0[k][1]], [cx + c0[m][0], yb0, cz + c0[m][1]], [cx + c1[m][0], yb1, cz + c1[m][1]], [cx + c1[k][0], yb1, cz + c1[k][1]], SAT_BOWL);
+    }
+    both([cx - h1, yb1, cz - h1], [cx + h1, yb1, cz - h1], [cx + h1, yb1, cz + h1], [cx - h1, yb1, cz + h1], SAT_BOWL);
+    box(cx, cz, yb1, yb1 + 0.5, 0.15, 0.15, 1, 0, STEEL);
+    box(cx, cz, yb1 + 0.5, yb1 + 1.1, 0.32, 0.32, 1, 0, SAT_WHITE);
+    // colliders: the island edge (cars stop at the kerb ring) and the column
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2, b = ((k + 1) / 24) * Math.PI * 2;
+      pr.walls.push([cx + R_OUT * Math.cos(a), cz + R_OUT * Math.sin(a), cx + R_OUT * Math.cos(b), cz + R_OUT * Math.sin(b), y0 - 0.1, 0.5]);
+      pr.walls.push([cx + R_WALL * Math.cos(a), cz + R_WALL * Math.sin(a), cx + R_WALL * Math.cos(b), cz + R_WALL * Math.sin(b), y0 + 0.2, 1.8]);
+    }
+    pr.boxes.push([cx, cz, y0, y0 + 8.7, 2.0, 2.0, 1, 0]);
   }
 
   /** ROAD OVERPASS APPROACH (Roktim's Shimabari photo): the raised main lanes stand between vertical RHD reinforced earth walls (concrete
