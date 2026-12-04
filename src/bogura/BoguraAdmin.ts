@@ -90,3 +90,18 @@ export function worldToLatLon(x: number, z: number): { lat: number; lon: number 
 export function formatLatLon(p: { lat: number; lon: number }): string {
   return `${p.lat.toFixed(5)}° N   ${p.lon.toFixed(5)}° E`;
 }
+
+/**
+ * TOWN ground (2026-12-04, roads look like the town streets, not raised): any Paurashava (municipality) of the district, and greater Bogura town
+ * (an ellipse from Banani mor in the south to Matidali in the north, ~6 km x 9.6 km round Satmatha).
+ */
+export function townAt(x: number, z: number): boolean {
+  const ex = x / 3000, ez = (z + 400) / 4800;
+  if (ex * ex + ez * ez < 1) return true;
+  unions ??= new Regions(UNION_REGIONS);
+  const u = unions.at(x, z);
+  return u !== null && /paurashava|pourashava/i.test(u);
+}
+
+/** The divided city roads of Bogura (Banani - Satmatha - Matidali, College Road, Santahar Road): red / white median, trees in it, footpaths. */
+export const CITY_ROADS: ReadonlySet<string> = new Set(['Sherpur Road', 'Rangpur Road', 'College Road', 'Shantahar Road']);

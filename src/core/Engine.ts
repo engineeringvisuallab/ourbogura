@@ -450,7 +450,7 @@ export class Engine {
     if (Config.bogura.enabled) {
       const ground = (x: number, z: number): number => this.world.terrain.heightAt(x, z);
       this.bogAreas = new AreaLayer(this.world.root, physics, this.world.origin.origin);
-      this.bogRoads = new OsmRoadLayer(this.world.root, ground);
+      this.bogRoads = new OsmRoadLayer(this.world.root, ground, physics, this.world.origin.origin);
       this.bogRail = new RailTrackLayer(this.world.root, ground);
       this.bogLand = new LandLayer(this.world.root, physics, this.world.origin.origin, ground);
     }

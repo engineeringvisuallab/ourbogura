@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { AREAS } from './areas/BoguraAreas';
-import { OSM_TILE, loadTile, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
+import type RAPIER from '@dimforge/rapier3d-compat';
+import type { PhysicsWorld } from '../physics/PhysicsWorld';
+import { CITY_ROADS } from './BoguraAdmin';
+import { OSM_TILE, loadTile, oneway, parallelGap, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
 import { ensureRoadLift } from './RoadLift';
 
 /**
@@ -15,15 +18,31 @@ const STEP = 8;
 const LIFT = 0.09;
 
 const col = (hex: number): THREE.Color => new THREE.Color(hex);
-/** By highway index (index.json): motorway, trunk, primary, secondary, tertiary, unclassified, residential, living, service, road, track, path, footway, cycleway, steps, pedestrian, bridleway, construction */
-const HW_COL = [0x3f4043, 0x434447, 0x47484b, 0x4e4f51, 0x58585a, 0x6a6760, 0x6e6b64, 0x75716a, 0x77736b, 0x6e6b64, 0x8f7a5c, 0x9a8668, 0xa89f90, 0x8f8a80, 0xa09a90, 0xb0aaa0, 0x94805f, 0x8a7a64].map(col);
-const CLASS_COL = [0x45464a, 0x515254, 0x6e6b64, 0x9a8668].map(col);
 const WHITE = col(0xeeeee6);
-const YELLOW = col(0xe2b81e);
 const SHOULDER = col(0x8b7b62);
 const BFS_BED = col(0xffffff);
 const BFS_EDGE = col(0xb88a78);
 const BFS_EARTH = col(0x9a8a72);
+const ASPH_HWY = col(0x3b3c3f);
+const ASPH_MAIN = col(0x4a4b4d);
+const ASPH_ZILA = col(0x58585a);
+const ASPH_TOWN = col(0x5c5b58);
+const ASPH_WORN = col(0x535456);
+const SHOULDER_HWY = col(0x8a7c66);
+const VERGE = col(0x6d6a4c);
+const DUST = col(0x9c8f76);
+const MEDIAN = col(0x5c6b3a);
+const FOOTPATH = col(0xb3aea4);
+const KERB_FACE = col(0x9f9a90);
+const STEEL = col(0xb9bec2);
+const STEEL_DARK = col(0x8d9296);
+/** kerb block paint: 0 black, 1 white (highway), 2 red, 3 white (city median) */
+const KERB_COLS = [col(0x232323), col(0xeeeeea), col(0xb23a2e), col(0xf0ece4)];
+function hash01(i: number, j: number): number {
+  let h = (i * 374761393 + j * 668265263) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
 const RCC = col(0xb4b1a9);
 const EARTH = col(0x8a7558);
 
@@ -130,6 +149,16 @@ class Builder {
       prevL = L; prevR = L + 1;
     }
   }
+  /** One free quad a b c d (x, y, z each), uv = world / 6, normal up (flat strips, kerb faces). */
+  quad(a: number[], b: number[], c: number[], d: number[], color: THREE.Color): void {
+    const L = this.p.length / 3;
+    for (const q of [a, b, c, d]) {
+      this.p.push(q[0], q[1], q[2]);
+      this.c.push(color.r, color.g, color.b);
+      this.uv.push(q[0] / 6 + q[1] / 6, q[2] / 6);
+    }
+    this.i.push(L, L + 1, L + 2, L, L + 2, L + 3, L, L + 2, L + 1, L, L + 3, L + 2); // both faces
+  }
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
@@ -183,7 +212,10 @@ function edgePoint(ox: number, oz: number, ix: number, iz: number): [number, num
   return [ox + (ix - ox) * a, oz + (iz - oz) * a];
 }
 
-interface TileMesh { key: string; mesh: THREE.Mesh | null; cx: number; cz: number }
+interface TileMesh { key: string; mesh: THREE.Mesh | null; cx: number; cz: number; body?: RAPIER.RigidBody | null }
+
+/** Road furniture of one tile, collected while the ribbons are built. */
+interface Props { kerb: number[]; kerbCol: number[]; post: number[]; rails: Builder; walls: [number, number, number, number, number, number][] }
 
 export class OsmRoadLayer {
   readonly group = new THREE.Group();
@@ -194,13 +226,23 @@ export class OsmRoadLayer {
   private readonly queue: OsmTile[] = [];
   private readonly wanted = new Set<string>();
 
-  constructor(private readonly root: THREE.Object3D, private readonly ground: (x: number, z: number) => number) {
+  constructor(
+    private readonly root: THREE.Object3D,
+    private readonly ground: (x: number, z: number) => number,
+    private readonly physics: PhysicsWorld | null = null,
+    private readonly origin: { x: number; z: number } = { x: 0, z: 0 },
+  ) {
     this.group.name = 'bogura-osm-roads';
     root.add(this.group);
     setOsmBase(new URL(`${import.meta.env.BASE_URL}data/osm-roads/`, location.href).href);
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: noiseTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     this.brickMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: brickTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   }
+
+  private readonly kerbGeo = new THREE.BoxGeometry(1.0, 0.32, 0.3);
+  private readonly postGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
+  private readonly propMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  private readonly railMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   /** Camera position (absolute world x, z). */
   update(x: number, z: number): void {
@@ -221,9 +263,9 @@ export class OsmRoadLayer {
     if (t) {
       const key = `${t.i}_${t.j}`;
       if (this.boxDist(t.i, t.j, x, z) <= DROP) {
-        const mesh = this.build(t);
+        const { mesh, body } = this.build(t);
         this.group.add(mesh);
-        this.tiles.set(key, { key, mesh, cx: t.i, cz: t.j });
+        this.tiles.set(key, { key, mesh, cx: t.i, cz: t.j, body });
       } else this.wanted.delete(key);
     }
     // drop far tiles
@@ -234,6 +276,7 @@ export class OsmRoadLayer {
         tm.mesh.geometry.dispose();
         for (const ch of tm.mesh.children) (ch as THREE.Mesh).geometry?.dispose();
       }
+      if (tm.body && this.physics) this.physics.world.removeRigidBody(tm.body);
       this.tiles.delete(key);
       this.wanted.delete(key);
     }
@@ -245,13 +288,16 @@ export class OsmRoadLayer {
     return Math.hypot(dx, dz);
   }
 
-  private build(t: OsmTile): THREE.Mesh {
+  private build(t: OsmTile): { mesh: THREE.Mesh; body: RAPIER.RigidBody | null } {
     const b = new Builder();
     const bb = new Builder();
+    const pr: Props = { kerb: [], kerbCol: [], post: [], rails: new Builder(), walls: [] };
     // draw order: small roads first, main roads on top (same height, later = drawn over by polygon order within one mesh)
     const lines = [...t.lines].sort((a, c) => c.c - a.c);
-    for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb);
+    for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb, pr);
     const mesh = new THREE.Mesh(b.geometry(), this.mat);
+    this.addProps(mesh, pr);
+    const body = this.colliders(pr);
     if (bb.i.length) {
       const bm = new THREE.Mesh(bb.geometry(), this.brickMat);
       bm.name = 'bfs-roads';
@@ -263,10 +309,67 @@ export class OsmRoadLayer {
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
-    return mesh;
+    return { mesh, body };
   }
 
-  private line(b: Builder, L: OsmLine, p: number[], bb: Builder): void {
+  /** Kerb blocks (instanced, painted), guardrail posts (instanced) and rails (one mesh) as children of the tile mesh. */
+  private addProps(mesh: THREE.Mesh, pr: Props): void {
+    const n = pr.kerb.length / 5;
+    if (n) {
+      const im = new THREE.InstancedMesh(this.kerbGeo, this.propMat, n);
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+      for (let k = 0; k < n; k++) {
+        const o = k * 5;
+        e.set(0, pr.kerb[o + 3], 0);
+        q.setFromEuler(e);
+        const tall = pr.kerb[o + 4];
+        sc.set(1, tall, 1);
+        m.compose(v.set(pr.kerb[o], pr.kerb[o + 1] + (0.32 * tall) / 2 - 0.04, pr.kerb[o + 2]), q, sc);
+        im.setMatrixAt(k, m);
+        im.setColorAt(k, KERB_COLS[pr.kerbCol[k]]);
+      }
+      im.receiveShadow = true;
+      im.computeBoundingSphere();
+      mesh.add(im);
+    }
+    const np = pr.post.length / 3;
+    if (np) {
+      const im = new THREE.InstancedMesh(this.postGeo, this.propMat, np);
+      const m = new THREE.Matrix4();
+      for (let k = 0; k < np; k++) {
+        m.makeTranslation(pr.post[k * 3], pr.post[k * 3 + 1] + 0.42, pr.post[k * 3 + 2]);
+        im.setMatrixAt(k, m);
+        im.setColorAt(k, STEEL);
+      }
+      im.computeBoundingSphere();
+      mesh.add(im);
+    }
+    if (pr.rails.i.length) {
+      const rm = new THREE.Mesh(pr.rails.geometry(), this.railMat);
+      rm.name = 'guardrails';
+      rm.castShadow = true;
+      mesh.add(rm);
+    }
+  }
+
+  /** Guardrails and kerb rows are solid: one fixed body per tile, a thin box per piece. */
+  private colliders(pr: Props): RAPIER.RigidBody | null {
+    if (!this.physics || !pr.walls.length) return null;
+    const R = this.physics.RAPIER, world = this.physics.world, o = this.origin;
+    const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(-o.x, 0, -o.z));
+    for (const [ax, az, bx, bz, y, h] of pr.walls) {
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 0.2) continue;
+      const yaw = Math.atan2(bx - ax, bz - az);
+      world.createCollider(
+        R.ColliderDesc.cuboid(0.12, h / 2, len / 2).setTranslation((ax + bx) / 2, y + h / 2, (az + bz) / 2).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }).setFriction(0.4),
+        body,
+      );
+    }
+    return body;
+  }
+
+  private line(b: Builder, L: OsmLine, p: number[], bb: Builder, pr: Props): void {
     // resample every STEP m, drape on the ground
     const pts: number[] = [];
     for (let k = 0; k + 3 < p.length; k += 2) {
@@ -302,17 +405,142 @@ export class OsmRoadLayer {
       bb.ribbon(pts, 0.06, -(hw - 0.06), BFS_EDGE, dyb + 0.004, 0, 2);
       return;
     }
-    const color = L.h >= 0 ? HW_COL[L.h] ?? CLASS_COL[L.c] : CLASS_COL[L.c];
-    // shoulders (earth) on the asphalt roads
-    // a bigger road lies a little higher, so crossings do not flicker
+    this.asphalt(b, bb, L, pts, hw, pr);
+  }
+
+  /**
+   * The asphalt roads, by kind (Roktim's street-view photos, 2026-12-04):
+   *  - DIVIDED HIGHWAY (two parallel carriageways, Dhaka - Bogura): dark asphalt, solid white edge lines, dashed lane line, black / white
+   *    painted kerb blocks and a steel guardrail between parallel carriageways (and service lanes)
+   *  - CITY DIVIDED ROAD (Banani - Satmatha - Matidali, College / Santahar Road): red / white median kerb, planted median, raised footpaths
+   *  - 2-LANE HIGHWAY (Bogura - Natore, Rajshahi road): solid white edges, dashed centre, wide earth shoulders
+   *  - zila / upazila road: white edges + dashed centre on the wider ones, grey worn asphalt, grass verges
+   *  - union / village road: narrow, worn and dusty; some are herringbone brick (HBB), RCC or earth
+   *  - town street: grey asphalt, dusty edges, no lines
+   */
+  private asphalt(b: Builder, bb: Builder, L: OsmLine, pts: number[], hw: number, pr: Props): void {
+    const n = pts.length / 3;
+    const town = L.town === true;
+    const twin = L.c === 0 && !L.bridge && oneway(L) !== 0;
+    const city = twin && L.name !== null && CITY_ROADS.has(L.name);
+    const rnd = hash01(Math.round(L.p[0] * 3), Math.round(L.p[1] * 3));
     const dy = (3 - L.c) * 0.012;
-    if (L.c <= 2 && L.w >= 4) b.ribbon(pts, hw + 0.7, 0, SHOULDER, -0.012);
-    b.ribbon(pts, hw, 0, color, dy);
-    if (L.c === 0 || (L.c === 1 && L.w >= 6)) {
-      b.ribbon(pts, 0.08, hw - 0.35, WHITE, dy + 0.015);
-      b.ribbon(pts, 0.08, -(hw - 0.35), WHITE, dy + 0.015);
+    const big = L.c === 0;
+    const village = L.c === 2 && !town;
+    // village surfaces: worn asphalt, HBB brick, RCC, earth (fixed per line)
+    void rnd; void village; void bb; // 2026-12-04 (Roktim): village roads are GOOD asphalt too (brick / RCC / earth only where drawn by hand in a KML)
+    const col = big ? (twin ? ASPH_HWY : ASPH_MAIN) : L.c === 1 ? ASPH_ZILA : town ? ASPH_TOWN : ASPH_WORN;
+    // shoulders / verges
+    const sh = town ? 0.4 : big ? 1.6 : L.c === 1 ? 1.1 : 0.7;
+    b.ribbon(pts, hw + sh, 0, big && !town ? SHOULDER_HWY : VERGE, -0.012);
+    b.ribbon(pts, hw, 0, col, dy);
+    // markings
+    const edge = (off: number): void => { b.ribbon(pts, 0.075, off, WHITE, dy + 0.015); b.ribbon(pts, 0.075, -off, WHITE, dy + 0.015); };
+    if (twin) {
+      edge(hw - 0.3);
+      b.ribbon(pts, 0.075, 0, WHITE, dy + 0.015, 3); // lane line of the 2-lane carriageway
+    } else if (big && !town) {
+      edge(hw - 0.3);
+      b.ribbon(pts, 0.07, 0, WHITE, dy + 0.015, 3);
+    } else if (L.c === 1 && L.w >= 4.4 && !town) {
+      edge(hw - 0.25);
+      b.ribbon(pts, 0.065, 0, WHITE, dy + 0.015, 2.5);
+    } else if (big || (L.c === 1 && L.w >= 5)) {
+      b.ribbon(pts, 0.065, 0, WHITE, dy + 0.015, 3); // town: a dashed centre line only
     }
-    if (L.c <= 1 && L.w >= 5.5 && L.h !== 1) b.ribbon(pts, 0.07, 0, L.c === 0 ? YELLOW : WHITE, dy + 0.015, 3);
+    // dusty / worn edges on the smaller roads and in town
+    if (town && !big) { b.ribbon(pts, 0.25, hw - 0.12, DUST, dy + 0.008); b.ribbon(pts, 0.25, -(hw - 0.12), DUST, dy + 0.008); } // a little town dust at the kerb
+    if (!big && !town && L.w >= 3.6) edge(hw - 0.2); // union / village asphalt: thin white edge lines (LGED)
+    if (!twin) {
+      if (town && big) this.footpaths(b, L, pts, hw, [1, -1], pr);
+      return;
+    }
+    // ---- divided roads: what stands between this carriageway and the parallel one, piece by piece
+    for (const side of [1, -1]) {
+      let k = 0;
+      while (k + 1 < n) {
+        const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
+        const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len;
+        const g = parallelGap(L, (ax + bx) / 2, (az + bz) / 2, tx, tz, side);
+        const nx = -tz * side, nz = tx * side;
+        if (!g) {
+          if (city) this.footpathPiece(b, ax, az, bx, bz, nx, nz, hw, pr);
+          k++;
+          continue;
+        }
+        const winner = L.p[0] < g.L.p[0] || (L.p[0] === g.L.p[0] && L.p[1] < g.L.p[1]);
+        const gap = g.d;
+        if (city) {
+          // red / white painted median kerb, the median planted (trees: RoadsideTrees.ts)
+          if (gap >= 2 * hw + 0.9) {
+            this.kerbRow(pr, ax, az, bx, bz, nx * (hw + 0.2), nz * (hw + 0.2), 1.0, [2, 3], 0.8);
+            const m0 = hw + 0.35, m1 = gap / 2;
+            this.flat(b, ax, az, bx, bz, nx, nz, m0, m1, 0.2, MEDIAN);
+          } else if (winner && gap >= 2 * hw - 0.2) this.kerbRow(pr, ax, az, bx, bz, nx * gap / 2, nz * gap / 2, 1.0, [2, 3], 0.8);
+        } else if (gap >= 2 * hw + 2.2) {
+          // highway: black / white kerb blocks at the edge, a steel guardrail in the middle of the gap
+          this.kerbRow(pr, ax, az, bx, bz, nx * (hw + 0.45), nz * (hw + 0.45), 1.25, [0, 1], 1);
+          if (winner) this.rail(pr, ax, az, bx, bz, nx * gap / 2, nz * gap / 2);
+        } else if (winner && gap >= 2 * hw + 0.3) this.kerbRow(pr, ax, az, bx, bz, nx * gap / 2, nz * gap / 2, 1.25, [0, 1], 1);
+        k++;
+      }
+    }
+  }
+
+  /** A row of kerb blocks along a piece, shifted by (ox, oz); colours alternate from `cols`; `tall` scales the height. Solid. */
+  private kerbRow(pr: Props, ax: number, az: number, bx: number, bz: number, ox: number, oz: number, step: number, cols: number[], tall: number): void {
+    const len = Math.hypot(bx - ax, bz - az);
+    const yaw = Math.atan2(bx - ax, bz - az) + Math.PI / 2;
+    const cnt = Math.max(1, Math.floor(len / step));
+    for (let i = 0; i < cnt; i++) {
+      const u = (i + 0.5) / cnt;
+      const x = ax + (bx - ax) * u + ox, z = az + (bz - az) * u + oz;
+      pr.kerb.push(x, this.ground(x, z) + LIFT, z, yaw, tall);
+      pr.kerbCol.push(cols[(Math.floor((x + z) / step) & 1)]);
+    }
+    const y = Math.min(this.ground(ax + ox, az + oz), this.ground(bx + ox, bz + oz)) + LIFT - 0.05;
+    pr.walls.push([ax + ox, az + oz, bx + ox, bz + oz, y, 0.32 * tall + 0.05]);
+  }
+
+  /** W-beam steel guardrail along a piece (posts every 4 m, the beam at 0.55 - 0.85 m). Solid. */
+  private rail(pr: Props, ax: number, az: number, bx: number, bz: number, ox: number, oz: number): void {
+    const x0 = ax + ox, z0 = az + oz, x1 = bx + ox, z1 = bz + oz;
+    const y0 = this.ground(x0, z0), y1 = this.ground(x1, z1);
+    pr.rails.quad([x0, y0 + 0.55, z0], [x1, y1 + 0.55, z1], [x1, y1 + 0.87, z1], [x0, y0 + 0.87, z0], STEEL);
+    pr.rails.quad([x0, y0 + 0.7, z0], [x1, y1 + 0.7, z1], [x1, y1 + 0.72, z1], [x0, y0 + 0.72, z0], STEEL_DARK);
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    const cnt = Math.max(1, Math.round(len / 4));
+    for (let i = 0; i < cnt; i++) {
+      const u = i / cnt;
+      const x = x0 + (x1 - x0) * u, z = z0 + (z1 - z0) * u;
+      pr.post.push(x, this.ground(x, z), z);
+    }
+    pr.walls.push([x0, z0, x1, z1, Math.min(y0, y1), 0.95]);
+  }
+
+  /** A flat strip beside the road from offset m0 to m1 (along the normal), raised by `up`. */
+  private flat(b: Builder, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, m0: number, m1: number, up: number, color: THREE.Color): void {
+    if (m1 <= m0) return;
+    const P = (x: number, z: number, m: number): number[] => { const X = x + nx * m, Z = z + nz * m; return [X, this.ground(X, Z) + LIFT + up, Z]; };
+    b.quad(P(ax, az, m0), P(bx, bz, m0), P(bx, bz, m1), P(ax, az, m1), color);
+  }
+
+  /** Raised concrete footpath (2 m, kerb 18 cm) along both sides of a town main road. */
+  private footpaths(b: Builder, L: OsmLine, pts: number[], hw: number, sides: number[], pr: Props): void {
+    void L;
+    const n = pts.length / 3;
+    for (const side of sides) for (let k = 0; k + 1 < n; k++) {
+      const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
+      const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len;
+      this.footpathPiece(b, ax, az, bx, bz, -tz * side, tx * side, hw, pr);
+    }
+  }
+  private footpathPiece(b: Builder, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, hw: number, pr: Props): void {
+    void pr;
+    const k0 = hw + 0.05, k1 = hw + 2.1;
+    const P = (x: number, z: number, m: number, up: number): number[] => { const X = x + nx * m, Z = z + nz * m; return [X, this.ground(X, Z) + LIFT + up, Z]; };
+    b.quad(P(ax, az, k0, 0), P(bx, bz, k0, 0), P(bx, bz, k0, 0.18), P(ax, az, k0, 0.18), KERB_FACE);
+    b.quad(P(ax, az, k0, 0.18), P(bx, bz, k0, 0.18), P(bx, bz, k1, 0.18), P(ax, az, k1, 0.18), FOOTPATH);
   }
 
   dispose(): void {

@@ -11,7 +11,7 @@ export type { AreaSpec };
 
 const BLEND = 70;
 /** A real area (junction) stands this much above the natural ground, like the raised highways meeting there (RoadLift.ts). */
-const AREA_LIFT = 3.5;
+const AREA_LIFT = 1.0;
 const H = new Map<string, number>();
 
 /** Pad height (m) of an area: the real ground at its centre. */

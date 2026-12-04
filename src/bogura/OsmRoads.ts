@@ -4,6 +4,7 @@
  * chunk before planting); the main thread's OsmRoadLayer draws the same lines. The roads are provisional: Roktim corrects them later.
  */
 import { areaPaved } from './areas/BoguraAreas';
+import { CITY_ROADS, townAt } from './BoguraAdmin';
 import { LOCAL_ROADS } from './land/Land';
 
 export const OSM_TILE = 5000;
@@ -12,7 +13,8 @@ const REACH = 320;
 const CELL = 50;
 const VCELL = 4;
 /** Highway index (index.json `highway`) -> carriageway width (m). */
-const HW_WIDTH = [8, 7.5, 7, 6, 5.5, 4.5, 4, 3.5, 3, 4, 3, 1.6, 1.6, 1.6, 1.4, 2.5, 1.6, 4];
+/** Real Bangladesh widths (RHD / LGED): a national highway carriageway 7.3 m, regional 6.7, zila 5.5, upazila 4.5 (3.7-5.5), union / village 3.7 / 3.5, service 3.5. */
+const HW_WIDTH = [7.3, 7.3, 6.7, 5.5, 4.5, 3.7, 3.5, 3.0, 3.5, 3.7, 3, 1.6, 1.6, 1.6, 1.4, 2.5, 1.6, 4];
 /** Fallback width by class (primary, secondary, other, trail). */
 const CLASS_WIDTH = [7, 6, 4, 1.6];
 
@@ -29,6 +31,8 @@ export interface OsmLine {
   p: Float64Array;
   /** surface of a hand-made local road (tools/make_bogura_land.py): bfs / hbb (brick), asphalt, rcc (concrete), earth; undefined = an OSM road */
   surf?: string;
+  /** in a town (BoguraAdmin.townAt at the middle): town street look, low embankment */
+  town?: boolean;
   /** traffic direction: 0 two-way, 1 only along p, -1 only against p (a carriageway of a divided road; worked out by `oneway`) */
   dir?: number;
 }
@@ -208,14 +212,20 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     p[0] = x; p[1] = z;
     for (let k = 2; k < q.length; k += 2) { x += q[k]; z += q[k + 1]; p[k] = x; p[k + 1] = z; }
     const h = L.h ?? -1;
-    all.push({ c: L.c, h, w: lineWidth(L.c, h), bridge: L.b === 1, name: L.n !== undefined ? raw.names[L.n] ?? null : null, p });
+    const name = L.n !== undefined ? raw.names[L.n] ?? null : null;
+    const m = (p.length >> 2) << 1;
+    const town = townAt(p[m], p[m + 1]);
+    let w = lineWidth(L.c, h);
+    if (town && (h === 5 || h === 6 || h === 9)) w = 4.5; // town streets (Gohail Road, Romena Afroz Sarak ...) are wider than village roads
+    if (name && CITY_ROADS.has(name)) w = 7; // the divided city roads: 2 lanes each way
+    all.push({ c: L.c, h, w, bridge: L.b === 1, name, p, town });
   }
   // the local roads (Roktim's KMZ lines: village brick roads ...) are filed in the tile of their middle point, like the OSM pieces
   for (const R of LOCAL_ROADS) {
     const m = (R.p.length >> 2) << 1;
     if (Math.floor(R.p[m] / OSM_TILE) !== i || Math.floor(R.p[m + 1] / OSM_TILE) !== j) continue;
     const [c, h] = LOCAL_CLASS[R.cls ?? 'village'] ?? [2, -1];
-    all.push({ c, h, w: R.w, bridge: false, name: null, p: Float64Array.from(R.p), surf: R.surf });
+    all.push({ c, h, w: R.w, bridge: false, name: null, p: Float64Array.from(R.p), surf: R.surf, town: townAt(R.p[m], R.p[m + 1]) });
   }
   const cutEnds = dropDuplicates(all);
   joinLocalRoads(all);
@@ -428,6 +438,21 @@ function segAt(x: number, z: number, r: number, ok: (L: OsmLine) => boolean): { 
     }
   }
   return best;
+}
+
+/**
+ * The PARALLEL road beside line L at (x, z) on one side (side +1 = along the normal (-tz, tx), -1 the other way): the nearest primary-class line
+ * whose centre lies 4..40 m away and runs within ~30 degrees of (tx, tz). Divided highways (two carriageways), service lanes. null = none.
+ */
+export function parallelGap(L: OsmLine, x: number, z: number, tx: number, tz: number, side: number): { d: number; L: OsmLine } | null {
+  const nx = -tz * side, nz = tx * side;
+  for (let d = 4; d <= 40; d += 1.5) {
+    const hit = segAt(x + nx * d, z + nz * d, 1.6, (o) => o !== L && o.c === 0 && !o.surf);
+    if (!hit) continue;
+    if (Math.abs(hit.tx * tx + hit.tz * tz) < 0.86) continue;
+    return { d, L: hit.L };
+  }
+  return null;
 }
 
 /** The loaded line whose centre line is nearest to (x, z), within r m (<= CELL), or null. */

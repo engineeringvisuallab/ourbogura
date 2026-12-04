@@ -56,6 +56,7 @@ export function roadRaise(L: OsmLine, x: number, z: number): number {
   let village = VILLAGE.has(L.h) || (L.h < 0 && L.c === 2);
   let r: [number, number] | null = L.h >= 0 ? RAISE[L.h] ?? null : L.c === 0 ? [3, 7] : L.c === 1 ? [1, 3] : null;
   if (L.h < 0 && L.c === 3) { r = null; village = false; }
+  if (L.town) return 0.25 + 0.25 * n; // TOWN streets lie at the level of the shops and houses (Roktim's Sherpur Road / Gohail Road photos)
   if (village) {
     const low = smooth(0.3, 1.5, lowness(x, z));
     return 0.3 + 0.4 * n + (1 + 2 * n - (0.3 + 0.4 * n)) * low;

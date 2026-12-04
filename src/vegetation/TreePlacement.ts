@@ -1,6 +1,7 @@
 import { onOsmRoad } from '../bogura/OsmRoads';
 import { nearFleet } from '../bogura/Fleet';
 import { Land, landAt, landBlocked } from '../bogura/land/Land';
+import { roadsideTrees } from '../bogura/RoadsideTrees';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
 import { hkLoopTrees, inHkGarden, inHkInfield } from '../roads/ring/HkInfieldData';
 import { hkFrame, hkRamps } from '../roads/ring/HkRamps';
@@ -810,7 +811,23 @@ export class TreePlacer {
       }
       l.length = w;
     }
+    // OUR BOGURA: the planted rows along the roads and the bushy verges (RoadsideTrees.ts); median trees stand between carriageways (after the road filter)
+    if (Config.bogura.enabled) {
+      for (const t of roadsideTrees(ox, oz, S, lod === 0)) {
+        if (!this.isMedian(t) && onOsmRoad(t.x, t.z, t.shrub ? 0.3 : 1.0)) continue;
+        if (landBlocked(t.x, t.z, 1.5)) continue;
+        this.gen.sample(t.x, t.z, this.sample);
+        const h = this.sample.h;
+        if (!Number.isNaN(this.sample.water) && h < this.sample.water + V.waterMargin) continue;
+        lists[t.kind].push(t.x - ox, this.footY(h, 0, t.kind, t.scale), t.z - oz, t.scale, t.yaw, t.tint);
+      }
+    }
     return lists.map((l) => new Float32Array(l));
+  }
+
+  /** A median tree of a divided city road (it stands between two carriageways, closer than the normal road clearance). */
+  private isMedian(t: { kind: number; scale: number }): boolean {
+    return (t.kind === TreeKind.slender || t.kind === TreeKind.krishnachura) && t.scale < 0.75;
   }
 
   /** Every tree whose trunk stands in the world rectangle [x0, x1] x [z0, z1] (the same trees `place` makes). Used for grass clumps at tree bases. */
