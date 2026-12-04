@@ -11,17 +11,16 @@
  * A raster depends only on the lines of its 3 x 3 tiles, so a worker and the main thread build the same numbers.
  */
 import { boguraDem } from './BoguraTerrain';
+import { townAt } from './BoguraAdmin';
 import { AREAS, areaHeight } from './areas/BoguraAreas';
 import { RAIL_LINES } from './BoguraRailData';
-import { OSM_TILE, loadTile, loadedTile, tileKnown, type OsmLine } from './OsmRoads';
+import { OSM_TILE, busStands, loadTile, loadedTile, tileKnown, type OsmLine } from './OsmRoads';
 
-const NODE = 4;
-const N = OSM_TILE / NODE; // nodes 0..N per side
-const UNIT = 0.05;
 const SIDE = 0.5; // embankment side slope (drop per metre)
 const RAMP = 0.06; // grade of a smaller road climbing to a bigger one
 const SEG = 8; // densify step of the road graph (m)
 const JOIN = 2.5;
+const END_JOIN = 6;
 
 /** [lo, hi] raise (m) by highway index (index.json `highway`): motorway, trunk, primary, secondary, tertiary, unclassified, residential, living, service, road, track, path, footway, cycleway, steps, pedestrian, bridleway, construction */
 const RAISE: ([number, number] | null)[] = [[3, 7], [3, 7], [2, 4], [1, 3], [1, 2], null, null, null, [0.3, 0.6], null, null, null, null, null, null, null, null, [1, 2]];
@@ -53,6 +52,13 @@ function lowness(x: number, z: number): number {
 export function roadRaise(L: OsmLine, x: number, z: number): number {
   if (L.bridge) return 0;
   const n = vnoise(x / 600 + 13.1, z / 600 - 7.7);
+  if (L.sl) {
+    // SERVICE LANE (Roktim): about 1 m below the highway on a berm of its embankment; at the bus stands / bazars level with the highway
+    if (townAt(x, z)) return 0.25 + 0.25 * n;
+    let ds = 1e9;
+    for (const [sx, sz] of busStands()) { const d = Math.hypot(x - sx, z - sz); if (d < ds) ds = d; }
+    return 3 + 4 * n - 1.0 * smooth(150, 350, ds);
+  } // a service lane is on the highway's embankment, at the carriageway's level (same noise = same height)
   let village = VILLAGE.has(L.h) || (L.h < 0 && L.c === 2);
   let r: [number, number] | null = L.h >= 0 ? RAISE[L.h] ?? null : L.c === 0 ? [3, 7] : L.c === 1 ? [1, 3] : null;
   if (L.h < 0 && L.c === 3) { r = null; village = false; }
@@ -65,7 +71,7 @@ export function roadRaise(L: OsmLine, x: number, z: number): number {
 }
 
 /** Half width (m) of the flat top: carriageway + shoulder. */
-function topHalf(L: OsmLine): number { return L.w / 2 + (L.c <= 1 ? 1.2 : 0.5); }
+function topHalf(L: OsmLine): number { return L.w / 2 + (L.c === 0 ? 1.9 : L.c === 1 ? 1.4 : 1.0); } // the drawn shoulders / verges (OsmRoadLayer) + 0.3 m: no ribbon edge over a slope
 
 // ---------- railway distance (level crossings)
 const RCELL = 250;
@@ -111,31 +117,62 @@ function topAt(L: OsmLine, x: number, z: number): number {
   return T;
 }
 
-// ---------- per-tile raster
-interface Lift { data: Uint8Array }
-const lifts = new Map<string, Lift>();
+// ---------- per-tile road surface
+// The road surface is exact, not a raster: every densified road segment of the tile (ends at the graph heights V) with its flat top half width.
+// At a point: S = the highest embankment surface over the segments (flat top, then 1:2 side slopes), C = how much of the ground is road
+// (1 on the flat top, fading to 0 COVER m outside it). TerrainGenerator puts the ground exactly on S where C = 1 (cut or fill: no bumps on a
+// road), blends to the natural ground over the cover band and keeps the embankment (max) beyond.
+const COVER = 3;
+const SC = 16; // grid cell (m)
+const SEGF = 9; // floats per segment: ax az bx bz Va Vb topHalf reach asphaltHalf
+interface Surf { segs: Float32Array; grid: Map<number, number[]> }
+const lifts = new Map<string, Surf>();
 const building = new Map<string, Promise<void>>();
+const RS = { s: 0, c: 0 };
 
-/** Lift (m above the smooth DEM) of the road embankment at (x, z); 0 where no road (or the raster is not built yet). */
-export function roadLiftAt(x: number, z: number): number {
+/** The road surface at (x, z): out.s = surface height (m above sea, as the DEM), out.c = road cover 0..1. False = no road near. */
+export function roadSurfaceAt(x: number, z: number, out: { s: number; c: number }): boolean {
   const ti = Math.floor(x / OSM_TILE), tj = Math.floor(z / OSM_TILE);
-  const L = lifts.get(`${ti}_${tj}`);
-  if (!L) return 0;
-  const u = (x - ti * OSM_TILE) / NODE, v = (z - tj * OSM_TILE) / NODE;
-  const i = Math.min(N - 1, Math.floor(u)), j = Math.min(N - 1, Math.floor(v));
-  const fu = u - i, fv = v - j, W = N + 1, d = L.data, o = j * W + i;
-  const p = d[o], q = d[o + 1], r = d[o + W], s = d[o + W + 1];
-  if ((p | q | r | s) === 0) return 0;
-  return ((p + (q - p) * fu) * (1 - fv) + (r + (s - r) * fu) * fv) * UNIT;
+  const T = lifts.get(`${ti}_${tj}`);
+  if (!T) return false;
+  const a = T.grid.get((Math.floor(x / SC) + 32768) * 65536 + (Math.floor(z / SC) + 32768));
+  if (!a) return false;
+  const g = T.segs;
+  let best = -1e9, top = -1e9, cov = 0;
+  for (let n = 0; n < a.length; n++) {
+    const o = a[n] * SEGF;
+    const ax = g[o], az = g[o + 1], dx = g[o + 2] - ax, dz = g[o + 3] - az, hw = g[o + 6], reach = g[o + 7], ha = g[o + 8];
+    const l2 = dx * dx + dz * dz;
+    let t = l2 > 1e-9 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const ex = ax + dx * t - x, ez = az + dz * t - z;
+    const d = Math.sqrt(ex * ex + ez * ez);
+    if (d > reach) continue;
+    const S = g[o + 4] + (g[o + 5] - g[o + 4]) * t - SIDE * Math.max(0, d - hw);
+    if (S > best) best = S;
+    if (d <= ha && S > top) top = S; // on a carriageway: that road's own surface, never another road's side slope
+    const c = d <= hw ? 1 : d >= hw + COVER ? 0 : 1 - smooth(hw, hw + COVER, d);
+    if (c > cov) cov = c;
+  }
+  if (best < -1e8) return false;
+  out.s = top > -1e8 ? top : best; out.c = cov;
+  return true;
 }
 
-/** True when the lift raster of the tile at (x, z) is built (or the tile has no roads). */
+/** Lift (m above the smooth DEM) of the road surface / embankment at (x, z); 0 where no road (or the tile is not built yet). */
+export function roadLiftAt(x: number, z: number): number {
+  if (!roadSurfaceAt(x, z, RS)) return 0;
+  const r = RS.s - boguraDem(x, z);
+  return r > 0 ? r : 0;
+}
+
+/** True when the road surface of the tile at (x, z) is built (or the tile has no roads). */
 export function roadLiftReady(x: number, z: number): boolean {
   const ti = Math.floor(x / OSM_TILE), tj = Math.floor(z / OSM_TILE);
   return lifts.has(`${ti}_${tj}`);
 }
 
-/** Loads the road tiles and builds the lift rasters of every tile the box touches (each needs its 3 x 3 neighbours). */
+/** Loads the road tiles and builds the road surfaces of every tile the box touches (each needs its 3 x 3 neighbours). */
 export async function ensureRoadLift(x0: number, z0: number, x1: number, z1: number): Promise<void> {
   const i0 = Math.floor(x0 / OSM_TILE), i1 = Math.floor(x1 / OSM_TILE), j0 = Math.floor(z0 / OSM_TILE), j1 = Math.floor(z1 / OSM_TILE);
   const all: Promise<void>[] = [];
@@ -152,7 +189,7 @@ function buildTileLift(i: number, j: number): Promise<void> {
       const loads: Promise<unknown>[] = [];
       for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) loads.push(loadTile(a, b));
       await Promise.all(loads);
-      lifts.set(key, { data: computeLift(i, j) });
+      lifts.set(key, computeLift(i, j));
     })();
     building.set(key, p);
   }
@@ -161,10 +198,9 @@ function buildTileLift(i: number, j: number): Promise<void> {
 
 interface GNode { x: number; z: number; L: OsmLine; T: number; V: number; nb: number[]; w: number[] }
 
-function computeLift(ti: number, tj: number): Uint8Array {
-  const W = N + 1;
-  const data = new Uint8Array(W * W);
+function computeLift(ti: number, tj: number): Surf {
   const X0 = ti * OSM_TILE, Z0 = tj * OSM_TILE;
+  const empty: Surf = { segs: new Float32Array(0), grid: new Map() };
   // 1. lines of the 3 x 3 tiles (with an embankment), densified into a graph
   const lines: OsmLine[] = [];
   for (let a = ti - 1; a <= ti + 1; a++) for (let b = tj - 1; b <= tj + 1; b++) {
@@ -172,7 +208,7 @@ function computeLift(ti: number, tj: number): Uint8Array {
     const t = loadedTile(a, b);
     if (t) for (const L of t.lines) if (!L.bridge && !(L.h >= 11 && L.h <= 16) && !(L.h < 0 && L.c === 3)) lines.push(L);
   }
-  if (!lines.length) return data;
+  if (!lines.length) return empty;
   const nodes: GNode[] = [];
   const lineNodes: number[][] = [];
   const VC = 4;
@@ -204,19 +240,50 @@ function computeLift(ti: number, tj: number): Uint8Array {
     if (a) a.push(id); else vhash.set(key, [id]);
     return id;
   }
-  // junction links: nodes of different lines within JOIN m
+  // junction links: nodes of different lines within JOIN m; the END of a line (a side road meeting another road between two of its 8 m nodes)
+  // links to the nearest node of any line within END_JOIN m, so the side road comes up / down to that road's level
+  const isEnd = new Uint8Array(nodes.length);
+  for (const ids of lineNodes) { isEnd[ids[0]] = 1; isEnd[ids[ids.length - 1]] = 1; }
   for (let id = 0; id < nodes.length; id++) {
     const q = nodes[id];
+    const R = isEnd[id] ? END_JOIN : JOIN;
     const cx = Math.floor(q.x / VC), cz = Math.floor(q.z / VC);
-    for (let a = cx - 1; a <= cx + 1; a++) for (let b = cz - 1; b <= cz + 1; b++) {
+    let bestE = -1, bdE = R;
+    for (let a = cx - 2; a <= cx + 2; a++) for (let b = cz - 2; b <= cz + 2; b++) {
       const l = vhash.get((a + 32768) * 65536 + (b + 32768));
       if (!l) continue;
       for (const o of l) {
-        if (o <= id || nodes[o].L === q.L) continue;
+        if (o === id || nodes[o].L === q.L) continue;
         const d = Math.hypot(nodes[o].x - q.x, nodes[o].z - q.z);
-        if (d > JOIN) continue;
-        q.nb.push(o); q.w.push(d);
-        nodes[o].nb.push(id); nodes[o].w.push(d);
+        if (d <= JOIN && o > id) {
+          q.nb.push(o); q.w.push(0); // a junction: both roads at one level there
+          nodes[o].nb.push(id); nodes[o].w.push(0);
+        } else if (isEnd[id] && d > JOIN && d < bdE) { bdE = d; bestE = o; }
+      }
+    }
+    if (bestE >= 0 && !q.nb.some((o) => nodes[o].L !== q.L)) {
+      q.nb.push(bestE); q.w.push(0);
+      nodes[bestE].nb.push(id); nodes[bestE].w.push(0);
+    }
+  }
+  const landing = new Set<number>();
+  // LANDING: a side road stays level with the road it meets across that road's carriageway + 1.5 m, then ramps (no step at the asphalt edge)
+  for (const ids of lineNodes) {
+    for (const end of [0, ids.length - 1]) {
+      const e = nodes[ids[end]];
+      let other: OsmLine | null = null;
+      for (const o of e.nb) if (nodes[o].L !== e.L) { const L2 = nodes[o].L; if (!other || L2.w > other.w) other = L2; }
+      if (!other) continue;
+      let left = other.w / 2 + 1.5 + SEG; // + one node step: the first node past the edge is level too (the graph is linear between nodes)
+      const dir = end === 0 ? 1 : -1;
+      for (let k = end; left > 0 && k + dir >= 0 && k + dir < ids.length; k += dir) {
+        const a = nodes[ids[k]], b = nodes[ids[k + dir]];
+        const ia = a.nb.indexOf(ids[k + dir]), ib = b.nb.indexOf(ids[k]);
+        if (ia < 0 || ib < 0) break;
+        const d = a.w[ia];
+        a.w[ia] = b.w[ib] = Math.max(0, d - left);
+        if (d <= left) landing.add(ids[k + dir]);
+        left -= d;
       }
     }
   }
@@ -257,44 +324,40 @@ function computeLift(ti: number, tj: number): Uint8Array {
       if (v > nodes[o].V) { nodes[o].V = v; push(o); }
     }
   }
-  // 3. stamp every segment near this tile: flat top, then the side slopes; value = height above the DEM at the node
-  const Bn = new Float32Array(W * W).fill(NaN);
-  const B = (i: number, j: number): number => {
-    const o = j * W + i;
-    let v = Bn[o];
-    if (Number.isNaN(v)) { v = boguraDem(X0 + i * NODE, Z0 + j * NODE); Bn[o] = v; }
-    return v;
-  };
-  const best = new Float32Array(W * W).fill(-1e9);
+  // 3. smooth vertical curves: a few passes of [1 2 1] along each line; junction nodes (linked to another line) stay put so roads meet level
+  const pinned = new Uint8Array(nodes.length);
+  for (let id = 0; id < nodes.length; id++) if (landing.has(id) || nodes[id].nb.some((o) => nodes[o].L !== nodes[id].L)) pinned[id] = 1;
+  for (const ids of lineNodes) {
+    if (ids.length < 3) continue;
+    const v = ids.map((id) => nodes[id].V);
+    for (let pass = 0; pass < 4; pass++) {
+      const w = v.slice();
+      for (let k = 1; k + 1 < ids.length; k++) if (!pinned[ids[k]]) w[k] = (v[k - 1] + 2 * v[k] + v[k + 1]) / 4;
+      for (let k = 0; k < v.length; k++) v[k] = w[k];
+    }
+    ids.forEach((id, k) => { nodes[id].V = v[k]; });
+  }
+  // 4. the segments that reach into this tile, in a grid
+  const segs: number[] = [];
+  const grid = new Map<number, number[]>();
   lines.forEach((L, li) => {
     const ids = lineNodes[li];
     const hw = topHalf(L);
     for (let k = 0; k + 1 < ids.length; k++) {
       const a = nodes[ids[k]], b = nodes[ids[k + 1]];
-      const lift = Math.max(a.V - boguraDem(a.x, a.z), b.V - boguraDem(b.x, b.z));
-      if (lift <= 0.02) continue;
-      const reach = hw + lift / SIDE + NODE;
+      const lift = Math.max(0, a.V - boguraDem(a.x, a.z), b.V - boguraDem(b.x, b.z));
+      const reach = hw + Math.max(lift / SIDE, COVER) + 1;
       const minx = Math.min(a.x, b.x) - reach, maxx = Math.max(a.x, b.x) + reach, minz = Math.min(a.z, b.z) - reach, maxz = Math.max(a.z, b.z) + reach;
       if (maxx < X0 || minx > X0 + OSM_TILE || maxz < Z0 || minz > Z0 + OSM_TILE) continue;
-      const i0 = Math.max(0, Math.ceil((minx - X0) / NODE)), i1 = Math.min(N, Math.floor((maxx - X0) / NODE));
-      const j0 = Math.max(0, Math.ceil((minz - Z0) / NODE)), j1 = Math.min(N, Math.floor((maxz - Z0) / NODE));
-      const dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
-      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-        const x = X0 + i * NODE, z = Z0 + j * NODE;
-        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2));
-        const d = Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
-        if (d > reach) continue;
-        const S = a.V + (b.V - a.V) * t - SIDE * Math.max(0, d - hw);
-        const o = j * W + i;
-        if (S > best[o]) best[o] = S;
-      }
+      const id = segs.length / SEGF;
+      segs.push(a.x, a.z, b.x, b.z, a.V, b.V, hw, reach, L.w / 2 + 0.3);
+      for (let cx = Math.floor(Math.max(minx, X0) / SC); cx <= Math.floor(Math.min(maxx, X0 + OSM_TILE - 0.01) / SC); cx++)
+        for (let cz = Math.floor(Math.max(minz, Z0) / SC); cz <= Math.floor(Math.min(maxz, Z0 + OSM_TILE - 0.01) / SC); cz++) {
+          const key = (cx + 32768) * 65536 + (cz + 32768);
+          const l = grid.get(key);
+          if (l) l.push(id); else grid.set(key, [id]);
+        }
     }
   });
-  for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
-    const o = j * W + i;
-    if (best[o] < -1e8) continue;
-    const r = best[o] - B(i, j);
-    if (r > 0) data[o] = Math.min(255, Math.round(r / UNIT));
-  }
-  return data;
+  return { segs: new Float32Array(segs), grid };
 }

@@ -30,7 +30,7 @@ import { RiverReconnect } from './RiverReconnect';
 import { CENTRE_ROADS } from '../roads/debug/RoadCentreData';
 import { boguraDem, boguraRiver } from '../bogura/BoguraTerrain';
 import { areaPad } from '../bogura/areas/BoguraAreas';
-import { roadLiftAt } from '../bogura/RoadLift';
+import { roadSurfaceAt } from '../bogura/RoadLift';
 import { HOUSING_STREETS } from '../roads/debug/HousingStreetData';
 
 const smoothstep = (a: number, b: number, x: number): number => {
@@ -59,6 +59,8 @@ export interface CitySite {
  *
  * STAGE 3: rivers (RiverNetwork) and lakes (LakeSet) are carved into this function in `sample()`.
  */
+const ROAD_SURF = { s: 0, c: 0 };
+
 export class TerrainGenerator {
   private noise: Noise2D;
   readonly sites: CitySite[];
@@ -291,8 +293,13 @@ export class TerrainGenerator {
     this.sampleGround(x, z, out);
     if (Config.bogura.enabled) {
       out.h = areaPad(x, z, out.h);
-      const lift = roadLiftAt(x, z); // raised roads: the embankment above the natural ground (RoadLift.ts)
-      if (lift > 0) out.h = Math.max(out.h, this.baseHeightAt(x, z) + lift);
+      // ROADS ON THE GROUND (RoadLift.ts): on a road the ground IS the smooth road surface (cut or fill, so no bumps under the wheels),
+      // blended to the natural ground just outside it; the embankment side slopes stand above the fields
+      if (roadSurfaceAt(x, z, ROAD_SURF)) {
+        const roadH = this.baseHeightAt(x, z) + (ROAD_SURF.s - boguraDem(x, z));
+        const fill = Math.max(out.h, roadH);
+        out.h = fill + (roadH - fill) * ROAD_SURF.c;
+      }
       this.roads.apply(x, z, out);
       return;
     } // OUR BOGURA: real ground + rivers + the real-area pads (no EVCity pads)

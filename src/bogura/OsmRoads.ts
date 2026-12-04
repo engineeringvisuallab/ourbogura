@@ -55,6 +55,9 @@ interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number;
 
 let base = '';
 let tileSet: Set<string> | null = null;
+let stands: [number, number][] = [];
+/** Bus stands / bazars on the divided highways (tools/make_bogura_highway.py): the service lanes come up to the highway level there. */
+export function busStands(): readonly [number, number][] { return stands; }
 let indexLoading: Promise<void> | null = null;
 const tiles = new Map<string, OsmTile>();
 const loading = new Map<string, Promise<void>>();
@@ -225,6 +228,7 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     if (L.w) w = L.w; // service lanes (tools/make_bogura_highway.py)
     const o: OsmLine = { c: L.c, h, w, bridge: L.b === 1, name, p, town };
     if (L.x === 2) { o.sl = true; o.town = false; }
+    if (L.x === 3) o.sl = true; // an OSM side road moved onto the service lane line
     if (L.f) { o.fly = { s0: L.f[0], len: L.f[1] }; o.town = false; }
     all.push(o);
   }
@@ -269,8 +273,9 @@ async function loadIndex(): Promise<void> {
     indexLoading = (async () => {
       try {
         const r = await fetch(base + 'index.json');
-        const d = (await r.json()) as { tiles: string[] };
+        const d = (await r.json()) as { tiles: string[]; stands?: [number, number][] };
         tileSet = new Set(d.tiles);
+        stands = d.stands ?? [];
       } catch {
         tileSet = new Set();
       }
@@ -468,11 +473,11 @@ export function roadNear(x: number, z: number, r: number): OsmLine | null {
   return segAt(x, z, r, () => true)?.L ?? null;
 }
 
-/** The service lane beside highway carriageway L on one side (its centre 6..10 m away), or null. */
+/** The service lane beside highway carriageway L on one side (its centre 8..13 m away), or null. */
 export function serviceLane(L: OsmLine, x: number, z: number, tx: number, tz: number, side: number): { d: number; L: OsmLine } | null {
   void L;
   const nx = -tz * side, nz = tx * side;
-  for (let d = 6; d <= 10.5; d += 0.75) {
+  for (let d = 8; d <= 13; d += 0.75) {
     const hit = segAt(x + nx * d, z + nz * d, 0.8, (o) => o.sl === true);
     if (hit && Math.abs(hit.tx * tx + hit.tz * tz) > 0.9) return { d, L: hit.L };
   }

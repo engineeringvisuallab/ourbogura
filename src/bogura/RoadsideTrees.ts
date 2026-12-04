@@ -96,7 +96,7 @@ export function roadsideTrees(x0: number, z0: number, S: number, withShrubs: boo
             const r2 = h01(Math.round(x * 2), Math.round(z * 2), side > 0 ? 17 : 19);
             const nx = -tz * side, nz = tx * side;
             if (L.c === 0 && parallelGap(L, x, z, tx, tz, side)) continue; // a divided highway: nothing between the carriageways
-            if (L.sl && roadNear(x - tz * side * 8, z + tx * side * 8, 3)?.c === 0) continue; // a service lane: trees only on its outer side
+            if (L.sl && roadNear(x - tz * side * 10.5, z + tx * side * 10.5, 3)?.c === 0) continue; // a service lane: trees only on its outer side
             const chance = R.chance * (0.25 + 1.2 * dens);
             if (r < chance) {
               const off = hw + R.off[0] + (R.off[1] - R.off[0]) * r2;

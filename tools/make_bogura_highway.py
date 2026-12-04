@@ -12,7 +12,8 @@ import json, glob, os, math, re, sys, collections
 
 IN, OUT, ADMIN = sys.argv[1], sys.argv[2], sys.argv[3]
 C = 4.75          # carriageway centre from the road axis (7.3 m carriageway, 2.2 m median)
-SL = 8.0          # service lane centre from its carriageway centre (1.6 m separator with kerb + guardrail)
+SL = 10.5         # service lane centre from its carriageway centre: the lane runs ~1 m lower on a berm of the highway embankment (Roktim:
+                  # same height only at the bus stands / bazars), a kerb + guardrail on the top edge, a short slope down
 SL_W, SL_W_BAZAR = 5.5, 7.0
 FORK = 380.0      # flyover: at-grade road forks this far (m) from the bazar centre
 SHIFT_FULL = 260.0  # ... and is fully SHIFT m out from here inwards (the ramps start here)
@@ -30,7 +31,7 @@ for f in sorted(glob.glob(IN + '/t_*.json')):
         if l.get('x') == 2 or 'f' in l: continue  # made by an earlier run
         q = l['p']; x, z = q[0], q[1]; pts = [[x, z]]
         for k in range(2, len(q), 2): x += q[k]; z += q[k + 1]; pts.append([x, z])
-        lines.append({'c': l['c'], 'm': l.get('m', 0), 'b': l.get('b', 0), 'h': l.get('h'), 'name': d['names'][l['n']] if 'n' in l else None, 'pts': pts, 'w': l.get('w'), 'orig': [list(p) for p in pts], 'raw': l, 'tile': os.path.basename(f)})
+        lines.append({'c': l['c'], 'm': l.get('m', 0), 'b': l.get('b', 0), 'h': l.get('h'), 'name': d['names'][l['n']] if 'n' in l else None, 'pts': pts, 'w': l.get('w'), 'orig': [list(p) for p in pts], 'raw': l, 'tile': os.path.basename(f), 'x': l.get('x')})
 index = json.load(open(IN + '/index.json'))
 print('lines', len(lines))
 
@@ -129,12 +130,28 @@ for i in c0:
     for (x, z), dd in zip(P, disp):
         if dd and (abs(dd[0]) > 0.01 or abs(dd[1]) > 0.01): moves[key((x, z))].append((x + dd[0], z + dd[1]))
 def apply_moves(moves):
-    avg = {k: (sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for k, v in moves.items()}
+    """Move every vertex within 0.6 m of a moved point by the same amount: the junction points of other lines follow (two lines that meet
+    share a point only to a few cm: each line was rounded on its own)."""
+    src = {}
+    for k, v in moves.items():
+        ox, oz = k[0] / 10, k[1] / 10
+        src[k] = (ox, oz, sum(p[0] for p in v) / len(v) - ox, sum(p[1] for p in v) / len(v) - oz)
+    G = collections.defaultdict(list)
+    for e in src.values(): G[(math.floor(e[0]), math.floor(e[1]))].append(e)
     n = 0
     for l in lines:
         for p in l['pts']:
-            m = avg.get(key(p))
-            if m: p[0], p[1] = m; n += 1
+            e = src.get(key(p))
+            if e is None:
+                bd = 0.6
+                cx, cz = math.floor(p[0]), math.floor(p[1])
+                for a in (cx - 1, cx, cx + 1):
+                    for b in (cz - 1, cz, cz + 1):
+                        for f in G.get((a, b), ()):
+                            d = math.hypot(f[0] - p[0], f[1] - p[1])
+                            if d < bd: bd = d; e = f
+            if e:
+                p[0] += e[2]; p[1] += e[3]; n += 1
     return n
 print('section: moved vertices', apply_moves(moves))
 
@@ -266,6 +283,49 @@ def taper(x, z, tx, tz):
                 ax = (ux - x) * tx + (uz - z) * tz
                 if abs((ux - x) * -tz + (uz - z) * tx) < 4 and abs(ax) < dm: dm = abs(ax)
     return smooth(15, 55, dm)
+# the OSM roads that already run beside a highway carriageway (old side lanes, village roads along the highway) become its service lane:
+# they are moved to the service lane line (SL m out) and no new lane is made there, so nothing lies on top of anything
+TG = collections.defaultdict(list)
+for (i, k), o in info.items():
+    P = lines[i]['pts']; t = tang(P, k)
+    TG[(math.floor(P[k][0] / 30), math.floor(P[k][1] / 30))].append((P[k][0], P[k][1], o[0], o[1], t[0], t[1], i, k))
+def twin_near(x, z, tx, tz):
+    best = None; bd = 1e9
+    for cx in range(math.floor(x / 30) - 1, math.floor(x / 30) + 2):
+        for cz in range(math.floor(z / 30) - 1, math.floor(z / 30) + 2):
+            for e in TG.get((cx, cz), ()):
+                if abs(e[4] * tx + e[5] * tz) < 0.85: continue
+                along = (x - e[0]) * e[4] + (z - e[1]) * e[5]
+                lat = (x - e[0]) * e[2] + (z - e[1]) * e[3]
+                if abs(along) > 14 or not (1.5 <= lat <= 20): continue
+                d = math.hypot(x - e[0], z - e[1])
+                if d < bd: bd = d; best = (e, lat)
+    return best
+side_mv = collections.defaultdict(list); occupied = set(); nside = 0
+for li, l in enumerate(lines):
+    if l['c'] == 0 or l['c'] > 2 or l['b']: continue
+    P = l['pts']
+    if not any(twin_near(x, z, *tang(P, k)) for k, (x, z) in enumerate(P[::max(1, len(P) // 12)])) and seglen(P) > 30:
+        # quick test on a few vertices; short lines are tested in full below
+        if not any(twin_near(*p, *tang(densify(P, 10), 0)) for p in densify(P, 10)[::3]): continue
+    P = densify(P, 10); l['pts'] = P; moved = 0
+    for k, (x, z) in enumerate(P):
+        hit = twin_near(x, z, *tang(P, k))
+        if not hit: continue
+        e, lat = hit
+        side_mv[key((x, z))].append((x + e[2] * (SL - lat), z + e[3] * (SL - lat)))
+        occupied.add((e[6], e[7])); moved += 1
+    if moved >= 4: l['x'] = 3; nside += 1
+print('side roads made service lanes', nside, 'carriageway vertices served by them', len(occupied), 'moved', apply_moves(side_mv))
+# a few vertices either side of a served one count as served too (no new lane squeezed in between)
+for (i, k) in list(occupied):
+    for d in range(-3, 4): occupied.add((i, k + d))
+for ik in occupied:
+    if ik in info:
+        del info[ik]
+        P = lines[ik[0]]['pts']; x, z = P[ik[1]]
+        untw[(math.floor(x / 60), math.floor(z / 60))].append((x, z))
+info_all = set(info.keys()) | set(occupied)
 svc = []
 off_by_key = {}
 for i in c0:
@@ -311,6 +371,91 @@ for s in svc:
 print('service lanes', ns, 'pieces', round(sum(seglen(s['pts']) for s in svc) / 1000, 1), 'km')
 for f in flyovers:
     lines.append({'c': 0, 'm': 0, 'b': 0, 'h': 1, 'name': f['name'], 'pts': f['pts'], 'f': f['f']})
+
+# ---------------------------------------------------------------- 4. no road on top of another
+# Two roads that run side by side closer than their half widths (OSM duplicates, a lane beside a bigger road): the smaller one moves out
+# sideways to (wA + wB) / 2 + GAP from the bigger one. Not near a junction of the two (roads must meet there). Junction points follow the move.
+HW_WIDTH = [7.3, 7.3, 6.7, 5.5, 4.5, 3.7, 3.5, 3.0, 3.5, 3.7, 3, 1.6, 1.6, 1.6, 1.4, 2.5, 1.6, 4]
+GAP = 0.8
+def width(l):
+    if l.get('w'): return l['w']
+    h = l['h'] if l['h'] is not None else -1
+    if l['name'] in CITY: return 7
+    w = HW_WIDTH[h] if 0 <= h < len(HW_WIDTH) else [7, 6, 4, 1.6][l['c']]
+    P = l['pts']; m = P[len(P) // 2]
+    if h in (5, 6, 9) and town_at(m[0], m[1]): w = 4.5
+    return w
+def rank(l):
+    if l['c'] == 0: return 0
+    if l.get('x') in (2, 3): return 1
+    return 1 + l['c']
+for it in range(2):
+    sel = [i for i, l in enumerate(lines) if l['c'] <= 2 and not l['b'] and not l.get('f')]
+    for i in sel: lines[i]['W'] = width(lines[i]); lines[i]['R'] = rank(lines[i]); lines[i]['LEN'] = seglen(lines[i]['pts'])
+    G = collections.defaultdict(list)
+    for i in sel:
+        P = lines[i]['pts']
+        for s_ in range(len(P) - 1):
+            (ax, az), (bx, bz) = P[s_], P[s_ + 1]
+            for cx in range(math.floor(min(ax, bx) / 25) - 1, math.floor(max(ax, bx) / 25) + 2):
+                for cz in range(math.floor(min(az, bz) / 25) - 1, math.floor(max(az, bz) / 25) + 2): G[(cx, cz)].append((i, s_))
+    VG = collections.defaultdict(list)  # 2 m cells: which lines have a vertex there (piece joints are a few cm apart)
+    for i in sel:
+        for p in lines[i]['pts']: VG[(math.floor(p[0] / 2), math.floor(p[1] / 2))].append((i, p[0], p[1]))
+    def shared_near(i, j, x, z, r=30):
+        """i and j meet (a vertex of each within 1 m) within r m of (x, z): a junction or the joint of two pieces."""
+        for p in lines[i]['pts']:
+            if abs(p[0] - x) > r or abs(p[1] - z) > r: continue
+            cx, cz = math.floor(p[0] / 2), math.floor(p[1] / 2)
+            for a in (cx - 1, cx, cx + 1):
+                for b in (cz - 1, cz, cz + 1):
+                    for (jj, qx, qz) in VG.get((a, b), ()):
+                        if jj == j and math.hypot(qx - p[0], qz - p[1]) < 1.0: return True
+        return False
+    def above(a, b):  # a has priority over b
+        A, B = lines[a], lines[b]
+        return (A['R'], -A['LEN'], a) < (B['R'], -B['LEN'], b)
+    mv = collections.defaultdict(list); hit_lines = 0
+    for i in sel:
+        l = lines[i]; P = l['pts']
+        # does it overlap anything? (sampled every 5 m)
+        bad = False
+        for s_ in range(len(P) - 1):
+            (ax, az), (bx, bz) = P[s_], P[s_ + 1]; sl = math.dist(P[s_], P[s_ + 1])
+            for u in range(int(sl // 5) + 1):
+                x, z = ax + (bx - ax) * min(1, u * 5 / max(sl, 1e-6)), az + (bz - az) * min(1, u * 5 / max(sl, 1e-6))
+                for (j, t) in G[(math.floor(x / 25), math.floor(z / 25))]:
+                    if j == i or not above(j, i): continue
+                    Q = lines[j]['pts']; (cx, cz), (dx, dz) = Q[t], Q[t + 1]; ql = math.hypot(dx - cx, dz - cz)
+                    if ql < 0.1 or sl < 0.1: continue
+                    if abs(((dx - cx) * (bx - ax) + (dz - cz) * (bz - az)) / ql / sl) < 0.8: continue
+                    uu = max(0, min(1, ((x - cx) * (dx - cx) + (z - cz) * (dz - cz)) / ql ** 2))
+                    dd = math.hypot(cx + (dx - cx) * uu - x, cz + (dz - cz) * uu - z)
+                    if 2.0 <= dd < (l['W'] + lines[j]['W']) / 2 + GAP - 0.05 and not shared_near(i, j, x, z):
+                        bad = True; break
+                if bad: break
+            if bad: break
+        if not bad: continue
+        hit_lines += 1
+        P = densify(P, 8); l['pts'] = P
+        for k, (x, z) in enumerate(P):
+            tx, tz = tang(P, k); push = None
+            for (j, t) in G[(math.floor(x / 25), math.floor(z / 25))]:
+                if j == i or not above(j, i): continue
+                Q = lines[j]['pts']; (cx, cz), (dx, dz) = Q[t], Q[t + 1]; ql = math.hypot(dx - cx, dz - cz)
+                if ql < 0.1: continue
+                qx, qz = (dx - cx) / ql, (dz - cz) / ql
+                if abs(qx * tx + qz * tz) < 0.8: continue
+                uu = max(0, min(1, ((x - cx) * qx + (z - cz) * qz) / ql))
+                fx, fz = cx + qx * ql * uu, cz + qz * ql * uu
+                lat = (x - fx) * -qz + (z - fz) * qx
+                need = (l['W'] + lines[j]['W']) / 2 + GAP
+                if abs(lat) >= need or abs(lat) < 2.0 or shared_near(i, j, x, z): continue  # < 2 m: the same road twice (OsmRoads.dropDuplicates drops it)
+                sg = 1 if lat >= 0 else -1
+                d = need - abs(lat)
+                if push is None or d > push[2]: push = (-qz * sg, qx * sg, d)
+            if push: mv[key((x, z))].append((x + push[0] * push[2], z + push[1] * push[2]))
+    print('overlap pass', it, 'lines', hit_lines, 'moved', apply_moves(mv))
 
 # ---------------------------------------------------------------- write (a tile with nothing changed keeps its file as it was)
 def same(a, b): return len(a) == len(b) and all(abs(p[0] - q[0]) < 0.005 and abs(p[1] - q[1]) < 0.005 for p, q in zip(a, b))
@@ -360,5 +505,20 @@ for (i, j), T in tiles.items():
     if fn not in dirty and os.path.exists(IN + '/' + fn) and os.path.abspath(IN) != os.path.abspath(OUT): shutil.copy(IN + '/' + fn, OUT + '/' + fn); continue
     json.dump({'names': T['names'], 'lines': T['lines']}, open(f'{OUT}/t_{i}_{j}.json', 'w'), separators=(',', ':'))
 index['tiles'] = sorted(f'{i}_{j}' for i, j in tiles)
+# BUS STANDS (bazars): the flyover bazars + every place where a zila / upazila road (or bigger) meets a divided highway; there the service lanes
+# come up to the carriageway level (RoadLift)
+TV = collections.defaultdict(list)
+for (i, k) in info_all:
+    P = lines[i]['pts']
+    if 0 <= k < len(P): TV[(math.floor(P[k][0] / 20), math.floor(P[k][1] / 20))].append((P[k], tang(P, k)))
+stands = [[float(x), float(z)] for _, x, z in BAZARS]
+for l in lines:
+    if l['c'] > 1 or l.get('x') or l.get('f') or l['b']: continue
+    P = l['pts']
+    for p, t in ((P[0], tang(P, 0)), (P[-1], tang(P, len(P) - 1))):
+        if any(math.dist(p, q) < 6 and abs(t[0] * u[0] + t[1] * u[1]) < 0.75 for a in (-1, 0, 1) for b in (-1, 0, 1) for q, u in TV.get((math.floor(p[0] / 20) + a, math.floor(p[1] / 20) + b), ())):
+            if all(math.dist(p, q) > 150 for q in stands): stands.append([round(p[0], 1), round(p[1], 1)])
+index['stands'] = stands
+print('bus stands', len(stands))
 json.dump(index, open(OUT + '/index.json', 'w'), separators=(',', ':'))
 print('tiles', len(tiles), 'changed', len(dirty))

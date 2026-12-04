@@ -521,11 +521,10 @@ export class OsmRoadLayer {
         if (!g) {
           if (city && !open) this.footpathPiece(b, ax, az, bx, bz, nx, nz, hw, pr);
           // the service lane outside a highway carriageway: kerb blocks at the carriageway edge, a guardrail on the separator
-          const sv = !city && !open ? serviceLane(L, (ax + bx) / 2, (az + bz) / 2, tx, tz, side) : null;
+          const sv = !city && !open && !flyBeside((ax + bx) / 2, (az + bz) / 2, nx, nz, 0, 10) ? serviceLane(L, (ax + bx) / 2, (az + bz) / 2, tx, tz, side) : null;
           if (sv) {
             this.kerbRow(pr, ax, az, bx, bz, nx * (hw + 0.35), nz * (hw + 0.35), 1.25, [0, 1], 1);
-            const m = (hw + 0.35 + sv.d - sv.L.w / 2) / 2 + 0.15;
-            this.rail(pr, ax, az, bx, bz, nx * m, nz * m);
+            this.rail(pr, ax, az, bx, bz, nx * (hw + 1.45), nz * (hw + 1.45)); // on the top edge of the embankment, above the lower service lane
           }
           k++;
           continue;
@@ -613,7 +612,7 @@ export class OsmRoadLayer {
       const e = eAt(k), g = pts[k * 3 + 1];
       if (e <= FLY.FORK) { ys.push(g); up.push(0); continue; }
       const t = Math.min(1, (e - FLY.FORK) / Math.max(1, eJ - FLY.FORK));
-      const y = gT + (gJ - gT) * t + flyLift(e);
+      const y = Math.max(g, gT + (gJ - gT) * t + flyLift(e)); // never under the ground (the ramp foot lies on the road embankment)
       ys.push(y); up.push(y - g);
     }
     const dpts = pts.slice();
