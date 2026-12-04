@@ -14,14 +14,15 @@ import { BOGURA_PADS, BOGURA_ROADS, type BoguraPad, type BoguraRoad } from './Bo
 const MAX_SEG = 20;
 const CELL = 32;
 /** Gravel shoulder (m) outside the asphalt, by class. */
-const SHOULDER: Record<BoguraRoad['cls'], number> = { hwy: 1.5, sl: 0.6, zila: 1.0, town: 0.5 };
+const SHOULDER: Record<BoguraRoad['cls'], number> = { hwy: 1.5, sl: 0.6, zila: 1.0, town: 0.5, village: 0.4 };
 /** Ribbon lift (m) above the ground by class: a smaller road lies a hair above a bigger one, so its mouth covers the bigger road's shoulder. */
-const LIFT: Record<BoguraRoad['cls'], number> = { hwy: 0, sl: 0.012, zila: 0.018, town: 0.024 };
+const LIFT: Record<BoguraRoad['cls'], number> = { hwy: 0, sl: 0.012, zila: 0.018, town: 0.024, village: 0.03 };
 const KIND: Record<BoguraRoad['cls'], { kind: RoadKind; tier: RoadTier; kmh: number }> = {
   hwy: { kind: 'highway', tier: 1, kmh: 80 },
   sl: { kind: 'collector', tier: 3, kmh: 30 },
   zila: { kind: 'arterial', tier: 2, kmh: 60 },
   town: { kind: 'collector', tier: 3, kmh: 40 },
+  village: { kind: 'collector', tier: 3, kmh: 30 },
 };
 
 /** One drawn piece of a numbered road. */

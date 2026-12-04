@@ -1,5 +1,8 @@
 import { USE, type VehicleUse } from './VehicleUse';
 
+/** Roktim 2026-12-04: no vehicle goes faster than this on the ground (road / rail): km/h. Vehicle.ts cuts the throttle there. */
+export const ROAD_TOP_KMH = 250;
+
 /** Data describing a vehicle. Adding a new vehicle = adding one more spec (Stage 9 traffic, Stage 11 trucks/cranes reuse this). */
 export interface EngineSpec {
   idleRpm: number;
@@ -657,7 +660,7 @@ export const SUPRIM: VehicleSpec = finish({
   },
   gears: [2.5, 1.6, 1.0],
   reverse: 2.5,
-  finalDrive: 3.6, // 12000 rpm in 3rd = about 500 km/h (the governor in Vehicle stops it at SUPRIM_FLIGHT.roadMax)
+  finalDrive: 3.6, // 12000 rpm in 3rd = about 500 km/h (the governor in Vehicle stops it at ROAD_TOP_KMH)
   efficiency: 0.92,
   brakeMax: brakeFor(2100, 4, 14),
   maxSteer: 0.5,
@@ -678,7 +681,7 @@ export const SUPRIM: VehicleSpec = finish({
 /** Flight / water numbers of the Suprim (SI units). Used by Vehicle's mode machine. */
 export const SUPRIM_FLIGHT = {
   /** HARD speed limits (m/s): road 500 km/h, air 500 km/h, water 400 km/h. */
-  roadMax: 500 / 3.6,
+  roadMax: ROAD_TOP_KMH / 3.6,
   airMax: 500 / 3.6,
   waterMax: 400 / 3.6,
   /** Drone (VTOL) regime: top horizontal speed on the rotors alone (m/s), steepest tilt (rad), tilt response time (s), hover climb / sink rates (m/s). */

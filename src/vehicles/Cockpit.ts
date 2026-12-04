@@ -102,7 +102,7 @@ export const COCKPITS: Partial<Record<VehicleId, CockpitDef>> = {
     wipers: true,
   },
   hypercar: {
-    maxKmh: 340,
+    maxKmh: 260, // dial: the ground speed limit is 250 km/h
     maxKw: 600,
     eyeUp: 0.6,
     wheel: { fwd: 0.3, up: 0.3, r: 0.145, tilt: 0.75, ratio: 2 },
@@ -115,7 +115,7 @@ export const COCKPITS: Partial<Record<VehicleId, CockpitDef>> = {
     wipers: false,
   },
   evhypar: {
-    maxKmh: 280,
+    maxKmh: 260, // dial: the ground speed limit is 250 km/h
     maxKw: 400,
     wheel: { fwd: 0.34, up: 0.4, r: 0.2, tilt: 0.5, ratio: 2.2 },
     dash: { z0: 0.7, z1: 1.38, hTop: 1.03, hLow: 0.7, half: 0.88 },
@@ -152,7 +152,7 @@ export const COCKPITS: Partial<Record<VehicleId, CockpitDef>> = {
     parts: { glass: false, liner: false, mirror: false },
   },
   suprim: {
-    maxKmh: 300,
+    maxKmh: 260, // dial: the ground speed limit is 250 km/h
     maxKw: 500,
     eyeUp: 0.45,
     wheel: { fwd: 0.3, up: 0.27, r: 0.15, tilt: 0.75, ratio: 2 },

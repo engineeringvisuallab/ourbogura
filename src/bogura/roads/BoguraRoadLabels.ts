@@ -8,7 +8,7 @@ import type { BoguraRoadNet, BoguraPiece } from './BoguraRoadNet';
 const RADIUS = 2500;
 const REBUILD = 700;
 const LIFT = 1.5;
-const COLOUR: Record<BoguraPiece['cls'], number> = { hwy: 0xff2a2a, sl: 0xff9a00, zila: 0xffd400, town: 0x2ad4ff };
+const COLOUR: Record<BoguraPiece['cls'], number> = { hwy: 0xff2a2a, sl: 0xff9a00, zila: 0xffd400, town: 0x2ad4ff, village: 0x7dff6a };
 
 function label(text: string, hex: number): THREE.Sprite {
   const c = document.createElement('canvas');
@@ -70,7 +70,7 @@ export class BoguraRoadLabels {
     this.at = { x, z };
     this.clear();
     // centre lines of every piece near the camera, one mesh per class
-    const pos: Record<string, number[]> = { hwy: [], sl: [], zila: [], town: [] };
+    const pos: Record<string, number[]> = { hwy: [], sl: [], zila: [], town: [], village: [] };
     const best = new Map<string, { r: BoguraPiece; i: number; len: number }>();
     for (const r of this.net.roads) {
       const n = r.xs.length;
@@ -78,7 +78,7 @@ export class BoguraRoadLabels {
       for (let i = 0; i < n; i += 4) if (Math.abs(r.xs[i] - x) < RADIUS && Math.abs(r.zs[i] - z) < RADIUS) { near = true; break; }
       if (!near) continue;
       const P = pos[r.cls];
-      const w = r.cls === 'town' ? 1.2 : 2.2;
+      const w = r.cls === 'town' || r.cls === 'village' ? 1.2 : 2.2;
       for (let i = 0; i + 1 < n; i++) {
         const ax = r.xs[i], az = r.zs[i], bx = r.xs[i + 1], bz = r.zs[i + 1];
         const l = Math.hypot(bx - ax, bz - az) || 1, nx = (-(bz - az) / l) * w * 0.5, nz = ((bx - ax) / l) * w * 0.5;
@@ -105,7 +105,7 @@ export class BoguraRoadLabels {
     let k = 0;
     for (const { r, i } of best.values()) {
       const px = r.xs[i], pz = r.zs[i], y = this.heightAt(px, pz) + LIFT;
-      const h = (r.cls === 'town' ? 14 : 24) + (k++ % 3) * 5;
+      const h = (r.cls === 'town' || r.cls === 'village' ? 14 : 24) + (k++ % 3) * 5;
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute([px, y, pz, px, y + h, pz], 3));
       this.names.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: COLOUR[r.cls], fog: false })));

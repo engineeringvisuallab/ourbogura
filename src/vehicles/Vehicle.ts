@@ -16,7 +16,7 @@ import { NightLamps, VehicleLights } from './VehicleLights';
 import { BIKE_PILLION_POSE, BIKE_RIDER_POSE, ENGINEER_LOOK, PersonModel } from '../people/PersonModel';
 import type { Person } from '../people/Person';
 import type { AIDriver } from '../traffic/AIDriver';
-import { groundY, SUPRIM_FLIGHT, wheelDefs, type VehicleSpec, type WheelDef } from './VehicleSpec';
+import { groundY, ROAD_TOP_KMH, SUPRIM_FLIGHT, wheelDefs, type VehicleSpec, type WheelDef } from './VehicleSpec';
 import type { TerrainSample } from '../terrain/Lakes';
 import { waveHeight, waveScale } from '../water/WaterWaves';
 import { buoyancyForce, guardWaterVelocity, waterDrag } from './CarWater';
@@ -745,7 +745,7 @@ export class Vehicle implements OrbitTarget {
       }
     }
     if (pt.gear < 0 && v < -7) thrTarget = 0; // reverse speed limit (~25 km/h)
-    if (s.amphibious && v > SUPRIM_FLIGHT.roadMax * 0.985) thrTarget = 0; // road speed limit: 500 km/h
+    if (v > (ROAD_TOP_KMH / 3.6) * 0.985) thrTarget = 0; // ground speed limit: 250 km/h for every vehicle (Roktim)
     if (this.carStalled) thrTarget = 0; // engine drowned in water
     this.throttle += (thrTarget - this.throttle) * Math.min(1, 10 * dt);
     this.brake += (brkTarget - this.brake) * Math.min(1, 14 * dt);
@@ -1157,7 +1157,7 @@ export class Vehicle implements OrbitTarget {
     }
     this.railCool = Math.max(0, this.railCool - dt);
 
-    // ---- speed: 500 km/h limit and the curves (lateral acceleration limit), looked at far enough ahead to brake in time ----
+    // ---- speed: road limit (ROAD_TOP_KMH, 250 km/h) and the curves (lateral acceleration limit), looked at far enough ahead to brake in time ----
     let vCar = this.railV * this.railFace;
     const topLim = F.roadMax * (slow ? F.slow : 1);
     const dirCar = vCar >= 0 ? this.railFace : -this.railFace;
