@@ -6,7 +6,8 @@ import { GrassPlacer } from '../vegetation/GrassPlacement';
 import { RockPlacer } from '../vegetation/RockPlacement';
 import { TreePlacer } from '../vegetation/TreePlacement';
 import { ensureRoads, setOsmBase } from '../bogura/OsmRoads';
-import { ensureRoadLift } from '../bogura/RoadLift';
+import { ensureRoadLift, setRoadLiftMeshMode } from '../bogura/RoadLift';
+setRoadLiftMeshMode(true); // the terrain mesh: overpass ramps are structures, not earth (RoadLift.ts)
 import { chunkOriginX, chunkOriginZ } from '../world/WorldGrid';
 import type { ChunkRequest, ChunkResult, GrassRequest, GrassResult, WorldDensity } from './messages';
 

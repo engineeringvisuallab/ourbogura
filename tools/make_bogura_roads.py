@@ -666,6 +666,7 @@ def hull(pts):
         up.append(p)
     return lo[:-1] + up[:-1]
 pads = []
+SAT_ARMS = []  # the arm ends of the Satmatha junction (the roundabout links them, 6b)
 for g in groups.values():
     if len(g) < 2: continue
     pts = [EE[i][0] for i in g]
@@ -689,6 +690,7 @@ for g in groups.values():
     for x, z in H:
         d = math.hypot(x - cx, z - cz) or 1
         G.append((x + (x - cx) / d * 1.2, z + (z - cz) / d * 1.2))
+    if sat: SAT_ARMS.extend(EE[i] for i in g)
     pads.append({'x': round(cx, 2), 'z': round(cz, 2), 'o': [v for p in H for v in (round(p[0], 2), round(p[1], 2))], 'g': [v for p in G for v in (round(p[0], 2), round(p[1], 2))], 'n': len(g)})
 print('junction pads', len(pads), 'arms', collections.Counter(p['n'] for p in pads))
 for o in out: del o['Q'], o['nat']
@@ -736,6 +738,20 @@ for r in roads:
             rec2 = dict(rec); rec2['w'] = round(2 * sec[0], 2); rec2['k'] = round(sec[0] + sh, 2); rec2['a'] = round(max(tp) if tp else sec[0], 2)
             newlines.append((rec2, r['name'], Q))
     else: newlines.append((rec, r['name'], [moved(p) for p in r['draw']]))
+# SATMATHA ROUNDABOUT (Roktim: every road joins the junction, traffic goes round the island): a ring road round the island and a link from
+# every arm end to it. Tile lines only (the asphalt is the junction pad): AI cars (OsmRoute) follow them from one road to the next.
+SAT_R = 11.5
+ring = [[SATMATHA[0] + SAT_R * math.cos(a * math.pi / 24), SATMATHA[1] + SAT_R * math.sin(a * math.pi / 24)] for a in range(49)]
+sat_rec = {'c': 1, 'm': 0, 'r': 1, 'h': 5, 'w': 7.0, 'k': 0.5, 'a': 3.5}
+ends = []  # every road line end (carriageways too) inside the junction
+for _, _, P in newlines:
+    for e in (P[0], P[-1]):
+        if SAT_R + 0.5 < math.dist(e, SATMATHA) < 30: ends.append(e)
+newlines.append((sat_rec, 'Satmatha', ring))
+for x, z in ends:
+    k = min(range(48), key=lambda k: math.dist(ring[k], (x, z)))
+    newlines.append((sat_rec, 'Satmatha', [[x, z], ring[k][:]]))
+print('Satmatha roundabout: ring + links', len(ends))
 conv = set(i for ch in chains for i in ch)
 tiles = {}
 def tile_of(P):

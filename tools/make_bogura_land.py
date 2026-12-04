@@ -38,6 +38,55 @@ PATCHES = {
         'skip': [[(888, 0), (962, 0), (962, 150), (940, 120), (915, 60)]],  # river: left to the terrain
         'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},  # default for KML lines: 12 ft brick flat soling (BFS)
     },
+    'R02': {
+        'name': 'Bogura Airport, Erulia (Roktim, Google Earth)',
+        'pins': [((5712, 618), (734574.19, 2752498.55)), ((537, 2977), (733178.13, 2751836.49))],  # pin tips (needle) in the screenshot
+        'labels': [], 'autolabels': True, 'autoclasses': True, 'ponds': [], 'autoponds': True, 'skip': [],
+        'skip_world': [[(-6342.9, -2463.4), (-4988.7, -1669.0), (-5143.6, -1405.0), (-6497.7, -2199.5)], [(-6131.3, -2310.3), (-5432.6, -1900.4), (-5710.5, -1426.9), (-6409.1, -1836.8)], [(-5958.8, -1606.2), (-5924.3, -1586.0), (-6096.4, -1292.7), (-6130.9, -1313.0)]],  # the Our Bogura place standing here (Config.bogura.evcPlace) keeps its own ground
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},
+    },
+    'R03': {
+        'name': 'Police Lines - Jaleshwaritola south (Roktim)',
+        'pins': [((2799, 276), (740733.29, 2747922.47)), ((379, 2139), (739736.8, 2747131.0))],  # pin tips (needle) in the screenshot
+        'labels': [], 'autolabels': True, 'autoclasses': True, 'ponds': [], 'autoponds': True, 'skip': [],
+        'skip_world': [[(755.0, 2759.0), (845.0, 2759.0), (845.0, 2841.0), (755.0, 2841.0)]],  # the Our Bogura place standing here (Config.bogura.evcPlace) keeps its own ground
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},
+    },
+    'R04': {
+        'name': 'Majhira cantonment (Roktim)',
+        'pins': [((5403, 323), (743754.43, 2742302.73)), ((554, 4624), (739402.26, 2738328.12))],  # pin tips (needle) in the screenshot
+        'labels': [], 'autolabels': True, 'autoclasses': True, 'ponds': [], 'autoponds': True, 'skip': [],
+        'skip_world': [[(1635.0, 9659.0), (1999.0, 9659.0), (1999.0, 9921.0), (1635.0, 9921.0)]],  # the Our Bogura place standing here (Config.bogura.evcPlace) keeps its own ground
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},
+    },
+    'R05': {
+        'name': 'Jahangirabad cantonment - Shakpala (Roktim)',
+        'pins': [((2760, 432), (739736.8, 2747131.0)), ((388, 2132), (738266.37, 2746045.31))],  # pin tips (needle) in the screenshot
+        'labels': [], 'autolabels': True, 'autoclasses': True, 'ponds': [], 'autoponds': True, 'skip': [],
+        'skip_world': [],  # the Our Bogura place standing here (Config.bogura.evcPlace) keeps its own ground
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},
+    },
+    'R06': {
+        'name': 'Shaheed Ziaur Rahman Medical College (Roktim)',
+        'pins': [((2781, 125), (738012.37, 2748272.17)), ((296, 2074), (737036.7, 2747473.29))],  # pin tips (needle) in the screenshot
+        'labels': [], 'autolabels': True, 'autoclasses': True, 'ponds': [], 'autoponds': True, 'skip': [],
+        'skip_world': [[(-1869.6, 2492.3), (-1940.3, 2421.6), (-1882.4, 2363.7), (-1811.7, 2434.4)]],  # the Our Bogura place standing here (Config.bogura.evcPlace) keeps its own ground
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},
+    },
+    'R07': {
+        'name': 'Sherpur town (Roktim)',
+        'pins': [((2566, 206), (744889.15, 2730736.87)), ((392, 2056), (743879.99, 2729851.11))],  # pin tips (needle) in the screenshot
+        'labels': [], 'autolabels': True, 'autoclasses': True, 'ponds': [], 'autoponds': True, 'skip': [],
+        'skip_world': [],  # the Our Bogura place standing here (Config.bogura.evcPlace) keeps its own ground
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},
+    },
+    'R08': {
+        'name': 'Satmatha - Edward Park (Roktim)',
+        'pins': [((5004, 361), (740277.61, 2750931.77)), ((605, 4506), (738631.06, 2749334.86))],  # pin tips (needle) in the screenshot
+        'labels': [], 'autolabels': True, 'autoclasses': True, 'ponds': [], 'autoponds': True, 'skip': [],
+        'skip_world': [[(-274.0, 113.0), (-190.0, 113.0), (-190.0, 213.0), (-274.0, 213.0)]],  # the Our Bogura place standing here (Config.bogura.evcPlace) keeps its own ground
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},
+    },
 }
 
 HW = [8, 7.5, 7, 6, 5.5, 4.5, 4, 3.5, 3, 4, 3, 1.6, 1.6, 1.6, 1.4, 2.5, 1.6, 4]
@@ -151,6 +200,22 @@ def run(pid, img_path, kml_paths, debug_dir=None):
     lab = np.zeros((h, w), bool)
     for a, b, c, d in P['labels']:
         lab[b:d, a:c] = True
+    if P.get('autolabels'):
+        # Google Earth text labels (pure white letters) and place icons (round coloured markers): found in the photo, filled from the neighbours
+        mn = im.min(-1); mx = im.max(-1)
+        k5 = max(3, int(round(1.2 / abs(s))) * 2 + 1)
+        # letters: bright strokes right next to their black outline
+        txt = (nd.maximum_filter(mn, k5) > 150) & (nd.minimum_filter(mx, k5) < 22) & (mn > 140)
+        txt |= (mn > 228) | ((mx > 200) & (mx - mn > 120) & (im[..., 2] > 150) & (im[..., 0] < 120))  # white text, blue icons
+        txt |= (im[..., 0] > 200) & (im[..., 1] > 150) & (im[..., 2] < 60)  # yellow pins
+        txt |= (im[..., 0] > 210) & (im[..., 1] < 140) & (im[..., 2] < 90)  # orange / red icons
+        txt = nd.binary_dilation(txt, iterations=max(2, int(round(2.5 / abs(s)))))
+        tq = nd.map_coordinates(txt.astype(np.float32), [-q.imag, q.real], order=0) > 0.5
+        tq = tq.reshape(ny // 2, 2, nx // 2, 2).any((1, 3))
+        lab |= nd.binary_dilation(tq, iterations=2)
+        # the legend / title boxes in the corners
+        lab[:int(45 * abs(s)) + 5, :int(170 * abs(s)) + 5] = True
+        lab[:int(90 * abs(s)) + 5, w - int(90 * abs(s)) - 5:] = True
     road_img = Image.new('L', (w, h), 0); dr = ImageDraw.Draw(road_img)
     local = []
     for kp in kml_paths:
@@ -170,6 +235,8 @@ def run(pid, img_path, kml_paths, debug_dir=None):
     skip_img = Image.new('L', (w, h), 0)
     for poly in P['skip']:
         ImageDraw.Draw(skip_img).polygon(poly, fill=255)
+    for poly in P.get('skip_world', []):  # OUR BOGURA places (airport, army camp ...): polygons in game metres
+        ImageDraw.Draw(skip_img).polygon([(x - X0, z - Z0) for x, z in poly], fill=255)
     skip = np.asarray(skip_img) > 0
 
     C = np.full((h, w), BARE, np.uint8)
@@ -180,9 +247,32 @@ def run(pid, img_path, kml_paths, debug_dir=None):
     C[tree] = TREE
     built = (~green) & (~tree) & (sds > 0.06) & (Ls > 0.33)
     C[built] = BUILT
+    if P.get('autoclasses'):
+        # OUR BOGURA (Roktim's Google Earth town / cantonment shots: hazy, all kinds of light): the thresholds above are for the R01 photo.
+        # Here each pixel is judged against its own 150 m neighbourhood: darker + greener than around = trees,
+        # smooth + greener = crop field, brighter + rough = houses / bazar, the rest bare ground / roads.
+        Lr = Ls - f(Ls, 151); gr = gs - f(gs, 151)
+        BG = f(Bb - G, 5); pc = np.percentile
+        tree = ((Lr < -0.03) & (gr > 0.0) & (sds > 0.018)) | ((Ls < pc(Ls, 25)) & (gs > pc(gs, 50)) & (sds > 0.015)) \
+            | ((Ls < pc(Ls, 20)) & (sds > 0.012) & (BG < pc(BG, 85)))     # the darkest textured clumps: tree groves round the bari
+        field = (sds < 0.03) & ((gr > 0.015) | (gs > pc(gs, 60))) & ~tree
+        built = (Lr > 0.0) & (sds > 0.03) & ~tree & ~field
+        C = np.full((h, w), BARE, np.uint8)
+        C[built] = BUILT; C[field] = FG; C[tree] = TREE
+        C[field & (ys > np.percentile(ys, 90))] = FY
+        print(pid, 'classes', {k: round(float((C == k).mean()), 3) for k in range(7)})
     C = majority(majority(C, 5), 5)
     idx = nd.distance_transform_edt(lab, return_distances=False, return_indices=True)
     C = C[idx[0], idx[1]]
+    if P.get('autoponds'):
+        # ponds / river: dark, smooth, blue-green water, at least 150 m2
+        water = (Ls < 0.30) & (sds < 0.035) & (Bb > Rr + 0.02)
+        if P.get('autoclasses'):  # hazy shots: glass-smooth, bluer than the fields, not bright
+            water = (sds < 0.008) & (BG > np.percentile(BG, 70)) & (Ls < np.percentile(Ls, 50))
+        water = nd.binary_opening(water, iterations=2)
+        lbw, nw = nd.label(water)
+        szw = nd.sum(water, lbw, range(nw + 1))
+        C[(szw[lbw] >= 150) & (lbw > 0)] = POND
     lb, _ = nd.label(C == FG)
     for x, y in P['ponds']:
         if lb[y, x]:
@@ -282,6 +372,52 @@ def run(pid, img_path, kml_paths, debug_dir=None):
     }
 
 
+def city_frontage(patches):
+    """Roktim: in town nobody builds a tin shed on a main road. A photo house whose middle stands within 24 m of a highway /
+    zila road / named city road (or 14 m of a town road) inside Bogura town or a Paurashava becomes pucca (2 floors if big enough)."""
+    import re
+    from shapely.geometry import LineString, Point
+    from shapely.strtree import STRtree
+    src = lambda q: open(os.path.join(ROOT, 'src', q), encoding='utf-8').read()
+    s = src('bogura/roads/BoguraRoadData.ts')
+    roads = json.loads(json.loads(re.search(r'BOGURA_ROADS: BoguraRoad\[\] = JSON\.parse\((".*?")\);', s, re.S).group(1)))
+    a = src('bogura/BoguraAdminData.ts')
+    unions = json.loads(re.search(r'UNION_REGIONS[^=]*= (\{.*?\});\n', a, re.S).group(1))
+    from shapely.geometry import Polygon
+    paura = []
+    for name, parts in zip(unions['names'], unions['polys']):
+        if not re.search(r'paurashava|pourashava', name, re.I): continue
+        for rings in parts:
+            ring = list(rings[0])
+            for i in range(2, len(ring)): ring[i] += ring[i - 2]
+            pts = [(ring[i], ring[i + 1]) for i in range(0, len(ring), 2)]
+            if len(pts) >= 3: paura.append(Polygon(pts).buffer(0))
+    def in_town(x, z):
+        ex, ez = x / 3000, (z + 400) / 4800
+        return ex * ex + ez * ez < 1 or any(pg.contains(Point(x, z)) for pg in paura)
+    city = {'Sherpur Road', 'Rangpur Road', 'College Road', 'Shantahar Road'}
+    geoms, reach = [], []
+    for rd in roads:
+        if rd['cls'] in ('sl', 'village'): continue
+        main = rd['cls'] in ('hwy', 'zila') or rd.get('name') in city
+        for p in rd['p']:
+            if isinstance(p, str): p = json.loads(p)
+            pts = [(p[i], p[i + 1]) for i in range(0, len(p), 2)]
+            if len(pts) >= 2: geoms.append(LineString(pts)); reach.append(24.0 if main else 14.0)
+    tree = STRtree(geoms)
+    n = 0
+    for P in patches:
+        h = P['houses']
+        for i in range(0, len(h), 6):
+            x, z, Lw, Dw, kind = h[i], h[i + 1], h[i + 2], h[i + 3], h[i + 5]
+            if kind in (1, 2): continue
+            pt = Point(x, z)
+            near = [j for j in tree.query(pt.buffer(24)) if geoms[j].distance(pt) <= reach[j]]
+            if near and in_town(x, z):
+                h[i + 5] = 2 if Lw * Dw >= 60 else 1; n += 1
+    print('city frontage: %d tin houses made pucca' % n)
+
+
 def main():
     pid, img = sys.argv[1], sys.argv[2]
     kmls = sys.argv[3:]
@@ -291,6 +427,7 @@ def main():
     json.dump(run(pid, img, kmls, dbg), open(out_json, 'w'))
     # every patch made so far -> one TS file
     patches = [json.load(open(os.path.join(ROOT, 'tools', 'land', f))) for f in sorted(os.listdir(os.path.join(ROOT, 'tools', 'land'))) if f.endswith('.json')]
+    city_frontage(patches)
     ts = ['// GENERATED by tools/make_bogura_land.py: real land patches (classes, houses, local roads) read from satellite screenshots. Do not edit.',
           '// classes: 0 none (terrain decides), 1 tree, 2 green field, 3 yellow / mustard field, 4 pond, 5 built (bari, bazar), 6 bare / yard',
           '// rle: one letter per run (A = class 0 ...), then the run length (missing = 1); rows north -> south (z grows), x east',

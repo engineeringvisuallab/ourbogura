@@ -588,6 +588,16 @@ export class OsmRoadLayer {
     both([cx - h1, yb1, cz - h1], [cx + h1, yb1, cz - h1], [cx + h1, yb1, cz + h1], [cx - h1, yb1, cz + h1], SAT_BOWL);
     box(cx, cz, yb1, yb1 + 0.5, 0.15, 0.15, 1, 0, STEEL);
     box(cx, cz, yb1 + 0.5, yb1 + 1.1, 0.32, 0.32, 1, 0, SAT_WHITE);
+    // walkable surfaces (the paver ring, the garden): a trimesh fan each, so nobody sinks into the island
+    const fan = (r0: number, r1: number, y: number): void => {
+      for (let k = 0; k < N; k++) {
+        const a = (k / N) * Math.PI * 2, b = ((k + 1) / N) * Math.PI * 2, v0 = pr.deck.length / 3;
+        pr.deck.push(...P(r0, a, y), ...P(r0, b, y), ...P(r1, a, y), ...P(r1, b, y));
+        pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+      }
+    };
+    fan(R_WALL, R_OUT, y0 + 0.2);
+    fan(0.01, R_WALL - 0.3, y0 + 0.6);
     // colliders: the island edge (cars stop at the kerb ring) and the column
     for (let k = 0; k < 24; k++) {
       const a = (k / 24) * Math.PI * 2, b = ((k + 1) / 24) * Math.PI * 2;
@@ -612,6 +622,14 @@ export class OsmRoadLayer {
       const m = Math.max(1, Math.ceil(len / 3));
       for (let s = 0; s < m; s++) {
         const ax = ax0 + ((bx0 - ax0) * s) / m, az = az0 + ((bz0 - az0) * s) / m, bx = ax0 + ((bx0 - ax0) * (s + 1)) / m, bz = az0 + ((bz0 - az0) * (s + 1)) / m;
+        // the carriageway deck: the terrain mesh stays on the ground under the ramp (RoadLift mesh mode), so cars drive on this collider
+        {
+          const e = a0 + 0.8;
+          const v0 = pr.deck.length / 3;
+          const ga = this.ground(ax, az), gb = this.ground(bx, bz); // the flat top (both edges at the centre's level)
+          pr.deck.push(ax + nx * e, ga, az + nz * e, ax - nx * e, ga, az - nz * e, bx + nx * e, gb, bz + nz * e, bx - nx * e, gb, bz - nz * e);
+          pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+        }
         for (const sd of [1, -1]) {
           const ox = nx * sd, oz = nz * sd;
           const wa = [ax + ox * d, az + oz * d], wb = [bx + ox * d, bz + oz * d];

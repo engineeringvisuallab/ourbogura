@@ -18,6 +18,11 @@ import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
 import { FOOT_W, OSM_TILE, footInner, hasFootpath, loadTile, loadedTile, tileKnown, type OsmLine } from './OsmRoads';
 
 const SIDE = 0.5; // embankment side slope (drop per metre)
+/** TERRAIN MESH MODE (the chunk worker): the raised main lanes of an overpass approach are a separate walled structure (Roktim, Shimabari),
+ *  so the terrain mesh stays on the ground under them. The 4 m mesh lattice would otherwise smear the 8 m drop over the service lane beside
+ *  the wall. heightAt on the main thread (AI cars, people, the road ribbon) still sees the raised top; OsmRoadLayer adds its deck collider. */
+let meshMode = false;
+export function setRoadLiftMeshMode(on: boolean): void { meshMode = on; }
 const RAMP = 0.06; // grade of a smaller road climbing to a bigger one
 const SEG = 8; // densify step of the road graph (m)
 const JOIN = 2.5;
@@ -64,17 +69,28 @@ export function overpassRaise(x: number, z: number): number {
   return best;
 }
 
+/** 0..1: how much (x, z) is in an overpass's GROUND ZONE (Roktim, Shimabari: the bus stand area and every road there lie on the ground,
+ *  only the overpass itself stands up as its own walled structure). 1 along the ramps and 100 m beyond, fading out over 150 m more. */
+function overpassGround(x: number, z: number): number {
+  let best = 0;
+  for (const [cx, cz, dx, dz, half] of BOGURA_OVERPASSES) {
+    const ex = x - cx, ez = z - cz;
+    const u = Math.abs(ex * dx + ez * dz), v = Math.abs(ex * dz - ez * dx);
+    const u0 = half + 3 + OV_H / OV_GRADE + 100;
+    if (v > 230 || u > u0 + 150) continue;
+    best = Math.max(best, (1 - smooth(u0, u0 + 150, u)) * (1 - smooth(80, 230, v)));
+  }
+  return best;
+}
+
 /** Raise (m) of a line at (x, z): 0 = no embankment. */
 export function roadRaise(L: OsmLine, x: number, z: number): number {
   if (L.bridge) return 0;
-  const ov = L.c === 0 || L.sl ? overpassRaise(x, z) : 0;
-  if (ov > 0) {
-    // the main lanes go up onto the overpass; the service lanes come down beside it to the level of the road below (retaining wall between)
-    if (!L.sl) return Math.max(ov, baseRaise(L, x, z));
-    const t = smooth(0, 1, ov / OV_H);
-    return baseRaise(L, x, z) * (1 - t) + 0.3 * t; // on the ground (Roktim's Shimabari photo)
-  }
-  return baseRaise(L, x, z);
+  const g = overpassGround(x, z);
+  const base = g > 0 ? baseRaise(L, x, z) * (1 - g) + 0.3 * g : baseRaise(L, x, z);
+  // the main lanes go up onto the overpass between retaining walls; everything else (service lanes, bus stand, side roads) stays on the ground
+  if (L.c === 0 && !L.sl) return Math.max(overpassRaise(x, z), base);
+  return base;
 }
 function baseRaise(L: OsmLine, x: number, z: number): number {
   const n = vnoise(x / 600 + 13.1, z / 600 - 7.7);
@@ -87,7 +103,7 @@ function baseRaise(L: OsmLine, x: number, z: number): number {
   let village = VILLAGE.has(L.h) || (L.h < 0 && L.c === 2);
   let r: [number, number] | null = L.h >= 0 ? RAISE[L.h] ?? null : L.c === 0 ? [3, 7] : L.c === 1 ? [1, 3] : null;
   if (L.h < 0 && L.c === 3) { r = null; village = false; }
-  if (L.town) return 0.25 + 0.25 * n; // TOWN streets lie at the level of the shops and houses (Roktim's Sherpur Road / Gohail Road photos)
+  if (L.town || townAt(x, z)) return 0.25 + 0.25 * n; // TOWN (per point: a long line that runs into town comes down to street level there) streets lie at the level of the shops and houses (Roktim's Sherpur Road / Gohail Road photos)
   if (village) {
     const low = smooth(0.3, 1.5, lowness(x, z));
     return 0.3 + 0.4 * n + (1 + 2 * n - (0.3 + 0.4 * n)) * low;
@@ -398,7 +414,11 @@ function computeLift(ti: number, tj: number): Surf {
       const minx = Math.min(a.x, b.x) - reach, maxx = Math.max(a.x, b.x) + reach, minz = Math.min(a.z, b.z) - reach, maxz = Math.max(a.z, b.z) + reach;
       if (maxx < X0 || minx > X0 + OSM_TILE || maxz < Z0 || minz > Z0 + OSM_TILE) continue;
       const id = segs.length / SEGF;
-      segs.push(a.x, a.z, b.x, b.z, a.V, b.V, hw, reach, ownHalf(L), side);
+      let Va = a.V, Vb = b.V;
+      if (meshMode && L.c === 0 && !L.sl && !L.bridge && overpassRaise((a.x + b.x) / 2, (a.z + b.z) / 2) > 0.3) {
+        Va = Math.min(Va, boguraDem(a.x, a.z) + 0.3); Vb = Math.min(Vb, boguraDem(b.x, b.z) + 0.3);
+      }
+      segs.push(a.x, a.z, b.x, b.z, Va, Vb, hw, reach, ownHalf(L), side);
       for (let cx = Math.floor(Math.max(minx, X0) / SC); cx <= Math.floor(Math.min(maxx, X0 + OSM_TILE - 0.01) / SC); cx++)
         for (let cz = Math.floor(Math.max(minz, Z0) / SC); cz <= Math.floor(Math.min(maxz, Z0 + OSM_TILE - 0.01) / SC); cz++) {
           const key = (cx + 32768) * 65536 + (cz + 32768);

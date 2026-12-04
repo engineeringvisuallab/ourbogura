@@ -49,5 +49,12 @@ Language: English. Update this file when a road rule changes. Roktim writes in B
 
 ## Open
 - Shimabari west service lane: a piece made from an old village road still bends in plan near the wall (check in the game).
+- OVERPASS = SEPARATE STRUCTURE (Roktim, Shimabari): in the ground zone (ramps + 100 m, fading over 150 m more, 80-230 m to the side)
+  every road except the main lanes lies on the ground (`RoadLift.overpassGround`): bus stand, service lanes, side roads. Only the main
+  lanes rise. The terrain MESH stays on the ground under the ramp (`setRoadLiftMeshMode` in chunk.worker; the 4 m lattice smeared the
+  8 m drop over the service lane as a wavy band); heightAt on the main thread still has the ramp, and `approachWalls` adds a full
+  carriageway deck collider. Use this for every future overpass.
+- Satmatha: roundabout ring R 11.5 m + links from every road end within 30 m (make_bogura_roads.py), island colliders (paver ring,
+  garden). City roads: per point `townAt` -> ground level (0.25-0.5 m) for normal roads and service lanes.
 - The 5 other overpasses are not checked by eye yet.
 - AI cars still drive straight across the Satmatha pad (no roundabout routing yet); the island is solid. Engineering sites not wanted; mall / library / thana parked.
