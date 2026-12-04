@@ -7,7 +7,7 @@
  * Positions depend only on the road line (hashes of the point), so every chunk / worker plants the same trees.
  */
 import { CITY_ROADS } from './BoguraAdmin';
-import { OSM_TILE, loadedTile, oneway, parallelGap, type OsmLine } from './OsmRoads';
+import { OSM_TILE, loadedTile, oneway, parallelGap, roadNear, type OsmLine } from './OsmRoads';
 import { TreeKind } from '../vegetation/TreeTypes';
 
 export interface RoadsideTree { kind: number; x: number; z: number; scale: number; yaw: number; tint: number; shrub: boolean }
@@ -27,7 +27,7 @@ function vnoise(x: number, z: number): number {
 
 interface Rule { step: number; chance: number; off: [number, number]; shrub: number }
 function ruleOf(L: OsmLine): Rule | null {
-  if (L.bridge || L.surf) return null;
+  if (L.bridge || L.surf || L.fly) return null;
   if (L.town) return null; // town streets: houses and shops, no planted rows
   if (L.c === 0) return { step: 16, chance: 0.28, off: [5, 9], shrub: 0.25 };
   if (L.h === 3 || L.h === 4 || L.c === 1) return { step: 10, chance: 0.62, off: [2.6, 4.5], shrub: 0.55 };
@@ -96,6 +96,7 @@ export function roadsideTrees(x0: number, z0: number, S: number, withShrubs: boo
             const r2 = h01(Math.round(x * 2), Math.round(z * 2), side > 0 ? 17 : 19);
             const nx = -tz * side, nz = tx * side;
             if (L.c === 0 && parallelGap(L, x, z, tx, tz, side)) continue; // a divided highway: nothing between the carriageways
+            if (L.sl && roadNear(x - tz * side * 8, z + tx * side * 8, 3)?.c === 0) continue; // a service lane: trees only on its outer side
             const chance = R.chance * (0.25 + 1.2 * dens);
             if (r < chance) {
               const off = hw + R.off[0] + (R.off[1] - R.off[0]) * r2;

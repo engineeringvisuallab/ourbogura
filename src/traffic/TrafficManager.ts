@@ -154,7 +154,7 @@ export class TrafficManager {
     const rmax = Math.min(T.spawnMax, PhysicsConfig.activeRadius * 0.9);
     const ground = this.d.heightAt ?? ((): number => 0);
     for (let attempt = 0; attempt < 10; attempt++) {
-      const spot = randomRoadSpot(focus.x, focus.z, T.spawnMin, rmax, Math.random, (L) => !L.bridge && L.w >= 3);
+      const spot = randomRoadSpot(focus.x, focus.z, T.spawnMin, rmax, Math.random, (L) => !L.bridge && !L.fly && L.w >= 3);
       if (!spot) return;
       if (!this.d.terrainPhysics.hasColliderAt(spot.x, spot.z)) continue;
       if (boguraInside(spot.x, spot.z) < 120) continue; // 2026-12-04: no new car near the district wall (they piled up there)

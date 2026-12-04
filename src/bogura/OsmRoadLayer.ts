@@ -3,7 +3,7 @@ import { AREAS } from './areas/BoguraAreas';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CITY_ROADS } from './BoguraAdmin';
-import { OSM_TILE, loadTile, oneway, parallelGap, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
+import { FLY, OSM_TILE, crossingNear, flyBeside, flyLift, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
 import { ensureRoadLift } from './RoadLift';
 
 /**
@@ -44,6 +44,10 @@ function hash01(i: number, j: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 const RCC = col(0xb4b1a9);
+const CONCRETE = col(0xaaa79f);
+const PARAPET = col(0xcfccc3);
+const PIER = col(0x9e9b93);
+const RE_WALL = col(0xb8b2a4);
 const EARTH = col(0x8a7558);
 
 function noiseTexture(): THREE.CanvasTexture {
@@ -159,6 +163,36 @@ class Builder {
     }
     this.i.push(L, L + 1, L + 2, L, L + 2, L + 3, L, L + 2, L + 1, L, L + 3, L + 2); // both faces
   }
+  /** One single-sided quad (structures: lit by computed normals). */
+  quad1(a: number[], b: number[], c: number[], d: number[], color: THREE.Color): void {
+    const L = this.p.length / 3;
+    for (const q of [a, b, c, d]) {
+      this.p.push(q[0], q[1], q[2]);
+      this.c.push(color.r, color.g, color.b);
+      this.uv.push((q[0] + q[2]) / 4, q[1] / 4);
+    }
+    this.i.push(L, L + 1, L + 2, L, L + 2, L + 3);
+  }
+  /** A box (piers): centre x, z, from y0 to y1, half sizes hx (across) / hz (along), turned to (tx, tz). */
+  box(x: number, z: number, y0: number, y1: number, hx: number, hz: number, tx: number, tz: number, color: THREE.Color): void {
+    const nx = -tz, nz = tx;
+    const P = (u: number, v: number, y: number): number[] => [x + nx * u + tx * v, y, z + nz * u + tz * v];
+    const c = [P(-hx, -hz, 0), P(hx, -hz, 0), P(hx, hz, 0), P(-hx, hz, 0)];
+    for (let k = 0; k < 4; k++) {
+      const a = c[k], b = c[(k + 1) % 4];
+      this.quad1([a[0], y0, a[2]], [b[0], y0, b[2]], [b[0], y1, b[2]], [a[0], y1, a[2]], color);
+    }
+  }
+  solidGeometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+    g.setIndex(this.i);
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+    return g;
+  }
   geometry(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
@@ -215,7 +249,11 @@ function edgePoint(ox: number, oz: number, ix: number, iz: number): [number, num
 interface TileMesh { key: string; mesh: THREE.Mesh | null; cx: number; cz: number; body?: RAPIER.RigidBody | null }
 
 /** Road furniture of one tile, collected while the ribbons are built. */
-interface Props { kerb: number[]; kerbCol: number[]; post: number[]; rails: Builder; walls: [number, number, number, number, number, number][] }
+interface Props {
+  kerb: number[]; kerbCol: number[]; post: number[]; rails: Builder; walls: [number, number, number, number, number, number][];
+  /** flyover structures (deck sides, parapets, piers, walls) and the deck surfaces (one trimesh collider per tile) */
+  st: Builder; deck: number[]; deckIdx: number[]; boxes: [number, number, number, number, number, number, number, number][];
+}
 
 export class OsmRoadLayer {
   readonly group = new THREE.Group();
@@ -243,6 +281,7 @@ export class OsmRoadLayer {
   private readonly postGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
   private readonly propMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   private readonly railMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  private readonly stMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   /** Camera position (absolute world x, z). */
   update(x: number, z: number): void {
@@ -291,7 +330,7 @@ export class OsmRoadLayer {
   private build(t: OsmTile): { mesh: THREE.Mesh; body: RAPIER.RigidBody | null } {
     const b = new Builder();
     const bb = new Builder();
-    const pr: Props = { kerb: [], kerbCol: [], post: [], rails: new Builder(), walls: [] };
+    const pr: Props = { kerb: [], kerbCol: [], post: [], rails: new Builder(), walls: [], st: new Builder(), deck: [], deckIdx: [], boxes: [] };
     // draw order: small roads first, main roads on top (same height, later = drawn over by polygon order within one mesh)
     const lines = [...t.lines].sort((a, c) => c.c - a.c);
     for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb, pr);
@@ -344,6 +383,13 @@ export class OsmRoadLayer {
       im.computeBoundingSphere();
       mesh.add(im);
     }
+    if (pr.st.i.length) {
+      const sm = new THREE.Mesh(pr.st.solidGeometry(), this.stMat);
+      sm.name = 'flyovers';
+      sm.castShadow = true;
+      sm.receiveShadow = true;
+      mesh.add(sm);
+    }
     if (pr.rails.i.length) {
       const rm = new THREE.Mesh(pr.rails.geometry(), this.railMat);
       rm.name = 'guardrails';
@@ -354,7 +400,7 @@ export class OsmRoadLayer {
 
   /** Guardrails and kerb rows are solid: one fixed body per tile, a thin box per piece. */
   private colliders(pr: Props): RAPIER.RigidBody | null {
-    if (!this.physics || !pr.walls.length) return null;
+    if (!this.physics || (!pr.walls.length && !pr.deck.length && !pr.boxes.length)) return null;
     const R = this.physics.RAPIER, world = this.physics.world, o = this.origin;
     const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(-o.x, 0, -o.z));
     for (const [ax, az, bx, bz, y, h] of pr.walls) {
@@ -365,6 +411,12 @@ export class OsmRoadLayer {
         R.ColliderDesc.cuboid(0.12, h / 2, len / 2).setTranslation((ax + bx) / 2, y + h / 2, (az + bz) / 2).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }).setFriction(0.4),
         body,
       );
+    }
+    // flyover decks (the driving surface) and piers
+    if (pr.deckIdx.length) world.createCollider(R.ColliderDesc.trimesh(new Float32Array(pr.deck), new Uint32Array(pr.deckIdx)).setFriction(0.9), body);
+    for (const [x, z, y0, y1, hx, hz, tx, tz] of pr.boxes) {
+      const yaw = Math.atan2(tx, tz);
+      world.createCollider(R.ColliderDesc.cuboid(hx, (y1 - y0) / 2, hz).setTranslation(x, (y0 + y1) / 2, z).setRotation({ x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) }), body);
     }
     return body;
   }
@@ -390,6 +442,7 @@ export class OsmRoadLayer {
       for (let k = 0; k < n; k++) pts[k * 3 + 1] = Math.max(pts[k * 3 + 1], y0 + ((y1 - y0) * k) / (n - 1));
     }
     const hw = L.w / 2;
+    if (L.fly) { this.flyover(b, L, pts, hw, pr); return; }
     if (L.surf === 'rcc' || L.surf === 'earth') {
       // hand-drawn concrete (RCC) or earth (kacha) road
       b.ribbon(pts, hw + 0.6, 0, SHOULDER, -0.012);
@@ -463,11 +516,21 @@ export class OsmRoadLayer {
         const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len;
         const g = parallelGap(L, (ax + bx) / 2, (az + bz) / 2, tx, tz, side);
         const nx = -tz * side, nz = tx * side;
+        // a side road / crossing / U-turn joins here: no kerb, rail or footpath across it
+        const open = crossingNear(L, (ax + bx) / 2, (az + bz) / 2, 13, tx, tz);
         if (!g) {
-          if (city) this.footpathPiece(b, ax, az, bx, bz, nx, nz, hw, pr);
+          if (city && !open) this.footpathPiece(b, ax, az, bx, bz, nx, nz, hw, pr);
+          // the service lane outside a highway carriageway: kerb blocks at the carriageway edge, a guardrail on the separator
+          const sv = !city && !open ? serviceLane(L, (ax + bx) / 2, (az + bz) / 2, tx, tz, side) : null;
+          if (sv) {
+            this.kerbRow(pr, ax, az, bx, bz, nx * (hw + 0.35), nz * (hw + 0.35), 1.25, [0, 1], 1);
+            const m = (hw + 0.35 + sv.d - sv.L.w / 2) / 2 + 0.15;
+            this.rail(pr, ax, az, bx, bz, nx * m, nz * m);
+          }
           k++;
           continue;
         }
+        if (open || flyBeside((ax + bx) / 2, (az + bz) / 2, nx, nz, 0, 10)) { k++; continue; } // under / beside a bazar flyover: the flyover's own walls
         const winner = L.p[0] < g.L.p[0] || (L.p[0] === g.L.p[0] && L.p[1] < g.L.p[1]);
         const gap = g.d;
         if (city) {
@@ -523,6 +586,90 @@ export class OsmRoadLayer {
     if (m1 <= m0) return;
     const P = (x: number, z: number, m: number): number[] => { const X = x + nx * m, Z = z + nz * m; return [X, this.ground(X, Z) + LIFT + up, Z]; };
     b.quad(P(ax, az, m0), P(bx, bz, m0), P(bx, bz, m1), P(ax, az, m1), color);
+  }
+
+  /**
+   * BAZAR FLYOVER lane (tools/make_bogura_highway.py): it leaves the at-grade road FLY.FORK m from the end, climbs a ramp on a reinforced earth
+   * wall (low part) and piers (high part) and stays TOP m up over the bazar. Deck: asphalt with edge + lane lines, concrete parapets, fascia;
+   * the deck surface is a trimesh collider, parapets / walls / piers are solid.
+   */
+  private flyover(b: Builder, L: OsmLine, pts: number[], hw: number, pr: Props): void {
+    const n = pts.length / 3, f = L.fly!;
+    const s: number[] = [0];
+    for (let k = 1; k < n; k++) s.push(s[k - 1] + Math.hypot(pts[k * 3] - pts[k * 3 - 3], pts[k * 3 + 2] - pts[k * 3 - 1]));
+    const sAt = (k: number): number => f.s0 + s[k];
+    const eAt = (k: number): number => Math.min(sAt(k), f.len - sAt(k));
+    // the middle joint of the two pieces and the ground there; the toe (where the ramp starts) and the ground there
+    const atStart = f.s0 > 0; // piece 2 starts at the joint
+    const kJ = atStart ? 0 : n - 1;
+    const gJ = pts[kJ * 3 + 1], eJ = eAt(kJ);
+    let gT = pts[(atStart ? n - 1 : 0) * 3 + 1];
+    for (let k = 0; k + 1 < n; k++) {
+      const e0 = eAt(k), e1 = eAt(k + 1);
+      if ((e0 - FLY.FORK) * (e1 - FLY.FORK) <= 0 && e0 !== e1) { const u = (FLY.FORK - e0) / (e1 - e0); gT = pts[k * 3 + 1] + (pts[k * 3 + 4] - pts[k * 3 + 1]) * u; break; }
+    }
+    const ys: number[] = [], up: number[] = [];
+    for (let k = 0; k < n; k++) {
+      const e = eAt(k), g = pts[k * 3 + 1];
+      if (e <= FLY.FORK) { ys.push(g); up.push(0); continue; }
+      const t = Math.min(1, (e - FLY.FORK) / Math.max(1, eJ - FLY.FORK));
+      const y = gT + (gJ - gT) * t + flyLift(e);
+      ys.push(y); up.push(y - g);
+    }
+    const dpts = pts.slice();
+    for (let k = 0; k < n; k++) dpts[k * 3 + 1] = ys[k];
+    // surface + markings (dark highway asphalt)
+    const dy = 0.036;
+    b.ribbon(dpts, hw + 0.5, 0, SHOULDER_HWY, -0.012);
+    b.ribbon(dpts, hw, 0, ASPH_HWY, dy);
+    b.ribbon(dpts, 0.075, hw - 0.3, WHITE, dy + 0.015); b.ribbon(dpts, 0.075, -(hw - 0.3), WHITE, dy + 0.015);
+    b.ribbon(dpts, 0.075, 0, WHITE, dy + 0.015, 3);
+    // structure, piece by piece where the deck is up
+    const W = hw + 0.5; // deck half width (parapets on the edge)
+    let lastPier = -1e9;
+    for (let k = 0; k + 1 < n; k++) {
+      if (up[k] < 0.05 && up[k + 1] < 0.05) continue;
+      const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
+      const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len, nx = -tz, nz = tx;
+      const ya = ys[k] + LIFT, yb = ys[k + 1] + LIFT, ga = pts[k * 3 + 1] - 0.3, gb = pts[k * 3 + 4] - 0.3;
+      // deck collider: the driving surface
+      const v0 = pr.deck.length / 3;
+      pr.deck.push(ax + nx * W, ya, az + nz * W, ax - nx * W, ya, az - nz * W, bx + nx * W, yb, bz + nz * W, bx - nx * W, yb, bz - nz * W);
+      pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+      for (const sd of [1, -1]) {
+        const ex = nx * W * sd, ez = nz * W * sd, ix = nx * (W - 0.3) * sd, iz = nz * (W - 0.3) * sd;
+        // parapet (0.9 m concrete): outer face, top, inner face
+        pr.st.quad1([ax + ex, ya, az + ez], [bx + ex, yb, bz + ez], [bx + ex, yb + 0.9, bz + ez], [ax + ex, ya + 0.9, az + ez], PARAPET);
+        pr.st.quad1([ax + ex, ya + 0.9, az + ez], [bx + ex, yb + 0.9, bz + ez], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
+        pr.st.quad1([ax + ix, ya, az + iz], [bx + ix, yb, bz + iz], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
+        pr.walls.push([ax + ex - nx * 0.15 * sd, az + ez - nz * 0.15 * sd, bx + ex - nx * 0.15 * sd, bz + ez - nz * 0.15 * sd, Math.min(ya, yb) - 0.2, 1.15]);
+        const low = Math.max(up[k], up[k + 1]) < 3.6;
+        if (low) {
+          // reinforced earth wall down to the ground (the ramp is filled)
+          pr.st.quad1([ax + ex, ga, az + ez], [bx + ex, gb, bz + ez], [bx + ex, yb, bz + ez], [ax + ex, ya, az + ez], RE_WALL);
+          pr.walls.push([ax + ex, az + ez, bx + ex, bz + ez, Math.min(ga, gb), Math.max(ya, yb) - Math.min(ga, gb)]);
+        } else {
+          // the deck slab edge (fascia)
+          pr.st.quad1([ax + ex, ya - FLY.DECK, az + ez], [bx + ex, yb - FLY.DECK, bz + ez], [bx + ex, yb, bz + ez], [ax + ex, ya, az + ez], CONCRETE);
+        }
+      }
+      const low = Math.max(up[k], up[k + 1]) < 3.6;
+      if (low) {
+        // fill between the walls (seen from the gap between the two flyovers) and no underside
+        continue;
+      }
+      // underside of the slab
+      pr.st.quad1([ax + nx * W, ya - FLY.DECK, az + nz * W], [bx + nx * W, yb - FLY.DECK, bz + nz * W], [bx - nx * W, yb - FLY.DECK, bz - nz * W], [ax - nx * W, ya - FLY.DECK, az - nz * W], CONCRETE);
+      // piers every ~25 m along the whole flyover (by position along it, so both pieces agree)
+      const sp = sAt(k);
+      if (Math.floor(sp / 25) !== Math.floor(lastPier / 25) && sp - lastPier > 12) {
+        lastPier = sp;
+        const y1 = ya - FLY.DECK;
+        pr.st.box(ax, az, ga, y1, 0.8, 0.8, tx, tz, PIER);
+        pr.st.box(ax, az, y1 - 0.7, y1, W - 0.6, 0.9, tx, tz, CONCRETE); // pier cap
+        pr.boxes.push([ax, az, ga, y1, 0.8, 0.8, tx, tz]);
+      }
+    }
   }
 
   /** Raised concrete footpath (2 m, kerb 18 cm) along both sides of a town main road. */

@@ -33,6 +33,10 @@ export interface OsmLine {
   surf?: string;
   /** in a town (BoguraAdmin.townAt at the middle): town street look, low embankment */
   town?: boolean;
+  /** a service lane beside a highway carriageway (tools/make_bogura_highway.py) */
+  sl?: boolean;
+  /** a piece of a bazar flyover: s0 = where the piece starts along the whole flyover, len = the whole flyover (m); see flyLift */
+  fly?: { s0: number; len: number };
   /** traffic direction: 0 two-way, 1 only along p, -1 only against p (a carriageway of a divided road; worked out by `oneway`) */
   dir?: number;
 }
@@ -47,7 +51,7 @@ export interface OsmTile {
   verts: Map<number, number[]>;
 }
 
-interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; p: number[] }[] }
+interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; w?: number; x?: number; f?: [number, number]; p: number[] }[] }
 
 let base = '';
 let tileSet: Set<string> | null = null;
@@ -218,7 +222,11 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     let w = lineWidth(L.c, h);
     if (town && (h === 5 || h === 6 || h === 9)) w = 4.5; // town streets (Gohail Road, Romena Afroz Sarak ...) are wider than village roads
     if (name && CITY_ROADS.has(name)) w = 7; // the divided city roads: 2 lanes each way
-    all.push({ c: L.c, h, w, bridge: L.b === 1, name, p, town });
+    if (L.w) w = L.w; // service lanes (tools/make_bogura_highway.py)
+    const o: OsmLine = { c: L.c, h, w, bridge: L.b === 1, name, p, town };
+    if (L.x === 2) { o.sl = true; o.town = false; }
+    if (L.f) { o.fly = { s0: L.f[0], len: L.f[1] }; o.town = false; }
+    all.push(o);
   }
   // the local roads (Roktim's KMZ lines: village brick roads ...) are filed in the tile of their middle point, like the OSM pieces
   for (const R of LOCAL_ROADS) {
@@ -405,7 +413,7 @@ export function oneway(L: OsmLine): number {
   for (const side of [1, -1]) {
     for (let d = 6; d <= 40; d += 2) {
       const qx = mx - tz * d * side, qz = mz + tx * d * side;
-      const hit = segAt(qx, qz, 2.5, (o) => o !== L && o.c === 0);
+      const hit = segAt(qx, qz, 2.5, (o) => o !== L && o.c === 0 && !o.fly === !L.fly);
       if (!hit) continue;
       // parallel?
       if (Math.abs(hit.tx * tx + hit.tz * tz) < 0.85) continue;
@@ -447,7 +455,7 @@ function segAt(x: number, z: number, r: number, ok: (L: OsmLine) => boolean): { 
 export function parallelGap(L: OsmLine, x: number, z: number, tx: number, tz: number, side: number): { d: number; L: OsmLine } | null {
   const nx = -tz * side, nz = tx * side;
   for (let d = 4; d <= 40; d += 1.5) {
-    const hit = segAt(x + nx * d, z + nz * d, 1.6, (o) => o !== L && o.c === 0 && !o.surf);
+    const hit = segAt(x + nx * d, z + nz * d, 1.6, (o) => o !== L && o.c === 0 && !o.surf && !o.fly === !L.fly);
     if (!hit) continue;
     if (Math.abs(hit.tx * tx + hit.tz * tz) < 0.86) continue;
     return { d, L: hit.L };
@@ -458,4 +466,55 @@ export function parallelGap(L: OsmLine, x: number, z: number, tx: number, tz: nu
 /** The loaded line whose centre line is nearest to (x, z), within r m (<= CELL), or null. */
 export function roadNear(x: number, z: number, r: number): OsmLine | null {
   return segAt(x, z, r, () => true)?.L ?? null;
+}
+
+/** The service lane beside highway carriageway L on one side (its centre 6..10 m away), or null. */
+export function serviceLane(L: OsmLine, x: number, z: number, tx: number, tz: number, side: number): { d: number; L: OsmLine } | null {
+  void L;
+  const nx = -tz * side, nz = tx * side;
+  for (let d = 6; d <= 10.5; d += 0.75) {
+    const hit = segAt(x + nx * d, z + nz * d, 0.8, (o) => o.sl === true);
+    if (hit && Math.abs(hit.tx * tx + hit.tz * tz) > 0.9) return { d, L: hit.L };
+  }
+  return null;
+}
+
+/**
+ * BAZAR FLYOVER profile (tools/make_bogura_highway.py): from each end the flyover lane first runs FORK m at grade beside the at-grade road (they
+ * part), then climbs RAMP m to the deck (TOP m above the road), then stays up over the bazar. e = distance from the nearer end (m) -> height.
+ */
+export const FLY = { FORK: 120, RAMP: 170, TOP: 8.0, DECK: 1.1 };
+export function flyLift(e: number): number {
+  const t = Math.max(0, Math.min(1, (e - FLY.FORK) / FLY.RAMP));
+  return FLY.TOP * t * t * (3 - 2 * t);
+}
+
+/** Junction points near (x, z): vertices within r m of lines that are not L and do not run along L (side roads, crossings). */
+export function crossingNear(L: OsmLine, x: number, z: number, r: number, tx: number, tz: number): boolean {
+  const ti = Math.floor(x / OSM_TILE), tj = Math.floor(z / OSM_TILE);
+  const c0 = Math.floor((x - r) / VCELL), c1 = Math.floor((x + r) / VCELL), d0 = Math.floor((z - r) / VCELL), d1 = Math.floor((z + r) / VCELL);
+  for (let i = ti - 1; i <= ti + 1; i++) for (let j = tj - 1; j <= tj + 1; j++) {
+    const t = tiles.get(`${i}_${j}`);
+    if (!t) continue;
+    for (let a = c0; a <= c1; a++) for (let b = d0; b <= d1; b++) {
+      const l = t.verts.get(cellKey(a, b));
+      if (!l) continue;
+      for (let n = 0; n < l.length; n += 2) {
+        const o = t.lines[l[n]], v = l[n + 1], p = o.p;
+        if (o === L || o.sl || o.fly || Math.hypot(p[v * 2] - x, p[v * 2 + 1] - z) > r) continue;
+        // its direction at that vertex: a carriageway running along L (its next piece, the other carriageway) is not a crossing
+        const m = p.length / 2, ia = Math.max(0, v - 1) * 2, ib = Math.min(m - 1, v + 1) * 2;
+        const dx = p[ib] - p[ia], dz = p[ib + 1] - p[ia + 1], len = Math.hypot(dx, dz) || 1;
+        if (o.c === 0 && Math.abs((dx * tx + dz * tz) / len) > 0.9) continue;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Is a flyover lane beside (x, z) along the normal (nx, nz), d0..d1 m away? */
+export function flyBeside(x: number, z: number, nx: number, nz: number, d0: number, d1: number): boolean {
+  for (let d = d0; d <= d1; d += 1) if (segAt(x + nx * d, z + nz * d, 1.2, (o) => o.fly !== undefined)) return true;
+  return false;
 }
