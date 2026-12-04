@@ -4,6 +4,7 @@
  * chunk before planting); the main thread's OsmRoadLayer draws the same lines. The roads are provisional: Roktim corrects them later.
  */
 import { areaPaved } from './areas/BoguraAreas';
+import { boguraRoadNet } from './roads/BoguraRoadNet';
 import { CITY_ROADS, townAt } from './BoguraAdmin';
 import { LOCAL_ROADS } from './land/Land';
 
@@ -37,6 +38,8 @@ export interface OsmLine {
   sl?: boolean;
   /** a piece of a bazar flyover: s0 = where the piece starts along the whole flyover, len = the whole flyover (m); see flyLift */
   fly?: { s0: number; len: number };
+  /** a line of a numbered real road (tools/make_bogura_roads.py, tile field r = 1): its asphalt is the EVCity ribbon (bogura/roads/BoguraRoadNet.ts) */
+  real?: boolean;
   /** traffic direction: 0 two-way, 1 only along p, -1 only against p (a carriageway of a divided road; worked out by `oneway`) */
   dir?: number;
 }
@@ -51,7 +54,7 @@ export interface OsmTile {
   verts: Map<number, number[]>;
 }
 
-interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; w?: number; x?: number; f?: [number, number]; p: number[] }[] }
+interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; w?: number; x?: number; f?: [number, number]; r?: number; p: number[] }[] }
 
 let base = '';
 let tileSet: Set<string> | null = null;
@@ -229,6 +232,7 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     const o: OsmLine = { c: L.c, h, w, bridge: L.b === 1, name, p, town };
     if (L.x === 2) { o.sl = true; o.town = false; }
     if (L.x === 3) o.sl = true; // an OSM side road moved onto the service lane line
+    if (L.r === 1) o.real = true;
     if (L.f) { o.fly = { s0: L.f[0], len: L.f[1] }; o.town = false; }
     all.push(o);
   }
@@ -353,6 +357,8 @@ export function roadEdgeDistance(x: number, z: number, max = 6): number {
 /** True on a road (+ `clear` m) or inside a real area's paved circle. */
 export function onOsmRoad(x: number, z: number, clear: number): boolean {
   if (areaPaved(x, z)) return true;
+  const net = boguraRoadNet();
+  if (net && net.onAsphalt(x, z, clear + 1.0)) return true; // a numbered real road: its asphalt + gravel shoulder (EVCity ribbon)
   return roadEdgeDistance(x, z, clear + 0.01) < clear;
 }
 

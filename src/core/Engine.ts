@@ -77,6 +77,8 @@ import { VoiceManager } from '../audio/VoiceManager';
 import { Environment, LighthouseLight, StreetLights } from '../environment';
 import { RingStructureLayer } from '../roads/ring/RingStructureLayer';
 import { RoadCentreLayer } from '../roads/debug/RoadCentreLayer';
+import { BoguraRoadLabels } from '../bogura/roads/BoguraRoadLabels';
+import { boguraRoadNet } from '../bogura/roads/BoguraRoadNet';
 import { PlotLayer } from '../roads/debug/PlotLayer';
 import { StackInterchangeLayer } from '../interchange/m8/StackInterchangeLayer';
 import { HkInterchangeLayer } from '../roads/ring/HkInterchangeLayer';
@@ -179,7 +181,7 @@ export class Engine {
   private streetLights: StreetLights;
   /** STEP 5.3c: ring structures (S1 cable-stayed, the rest plain girders until their designs come). */
   private ringStructures: RingStructureLayer;
-  private roadCentre: RoadCentreLayer;
+  private roadCentre: RoadCentreLayer | BoguraRoadLabels;
   private plotLayer: PlotLayer;
   private stackJ1: StackInterchangeLayer;
   private hkInterchange: HkInterchangeLayer;
@@ -433,7 +435,10 @@ export class Engine {
     this.hkInterchange = new HkInterchangeLayer(this.world.root, roads, (x, z) => this.world.terrain.heightAt(x, z)); // STEP HK-9b: empty unless Config.roads.hatikamrul.enabled
     this.rail = this.world.terrain.rail;
     this.railDebug = new RailDebug(this.rail);
-    this.roadCentre = new RoadCentreLayer(this.world.root, roads, (x, z) => this.world.terrain.heightAt(x, z));
+    // OUR BOGURA: key 3 shows the numbers of the real roads (BoguraRoadLabels) instead of the EVCity centre-line plan
+    this.roadCentre = Config.bogura.enabled
+      ? new BoguraRoadLabels(this.world.root, boguraRoadNet()!, (x, z) => this.world.terrain.heightAt(x, z))
+      : new RoadCentreLayer(this.world.root, roads, (x, z) => this.world.terrain.heightAt(x, z));
     this.roadCentre.setNames(this.hudSettings.values.roadNumbers);
     this.plotLayer = new PlotLayer(this.world.root, (x, z) => this.world.terrain.heightAt(x, z));
     this.railPhysics = new RailPhysics(physics, this.world.origin, this.rail, (x, z) => this.world.terrain.heightAt(x, z));
@@ -1383,6 +1388,7 @@ export class Engine {
       const bx = this.camera.position.x + this.world.origin.origin.x, bz = this.camera.position.z + this.world.origin.origin.z;
       this.bogAreas.update(bx, bz);
       this.bogRoads!.update(bx, bz);
+      if (this.roadCentre instanceof BoguraRoadLabels) this.roadCentre.update(bx, bz);
       this.bogRail!.update(bx, bz);
       this.bogLand?.update(bx, bz);
       void ensureRoadLift(bx - 600, bz - 600, bx + 600, bz + 600); // raised roads near the player: heightAt (AI cars, people, props) sees the embankments

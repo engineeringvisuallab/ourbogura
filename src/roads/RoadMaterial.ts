@@ -29,7 +29,11 @@ vRdDist = length((modelViewMatrix * vec4(transformed, 1.0)).xyz);
 const SIDEWALK = Config.city.roadside.sidewalk.toFixed(3);
 // ROADS STEP 1: the divided cross-sections (median half, lane width, median-side shy, lanes per direction) come from Config.city.roadSections.
 // The shader finds the section from the road half width, so there are no magic half-width numbers for these roads any more.
+// OUR BOGURA (Roktim 2026-12-04): dark ASPHALT (not the EVCity concrete grey), no slab joints, white centre lines (Bangladesh), and the divided
+// highway section of bogura/roads (median 2.2 m, 2 x 3.65 m lanes, 0.5 m outer shy: half width 8.9 m)
+const BOG = Config.bogura.enabled;
 const SECTION_GLSL = `vec4 evcSection(float hw) {
+${BOG ? '  if (abs(hw - 8.9) < 0.02) return vec4(1.1, 3.65, 0.0, 2.0);' : ''}
 ${DIVIDED_SECTIONS.map((d) => `  if (abs(hw - ${d.halfWidth.toFixed(3)}) < 0.02) return vec4(${d.medianHalf.toFixed(3)}, ${d.laneW.toFixed(3)}, ${d.shyMedian.toFixed(3)}, ${d.lanesPerDir.toFixed(1)});`).join('\n')}
 ${sectionGlslLine()}
   return vec4(0.0);
@@ -89,7 +93,7 @@ const FRAG_COLOR = /* glsl */ `
   float au = abs(u);
   float n = evcRdNoise(vec2(u * 1.7, s * 0.9)) * 0.6 + evcRdNoise(vec2(u * 6.0, s * 3.5)) * 0.4;
   // ONE asphalt colour for every road type AND the junction pads (and the far-LOD terrain road, see TerrainMaterial): only the wear detail differs.
-  vec3 asphaltBase = vec3(0.46, 0.47, 0.48) + n * 0.025;
+  vec3 asphaltBase = ${BOG ? 'vec3(0.27, 0.27, 0.28) + n * 0.03' : 'vec3(0.46, 0.47, 0.48) + n * 0.025'};
   vec3 roadSurface = asphaltBase;
   vec3 gravel = vec3(0.42, 0.39, 0.33) + n * 0.05;
   vec3 col = mix(roadSurface, gravel, smoothstep(hw - 0.12, hw + 0.12, au));
@@ -184,9 +188,9 @@ const FRAG_COLOR = /* glsl */ `
     road *= 1.0 - (1.0 - smoothstep(0.0, 0.3, lc)) * 0.035 * (0.5 + evcRdNoise(vec2(s * 0.3, lane)));
     // repaired patches (darker, sharp edge) and long cracks
     float pn = evcRdNoise(vec2(u * 0.32 + 11.0, s * 0.07));
-    road *= 1.0 - smoothstep(0.63, 0.645, pn) * 0.10;
+    road *= 1.0 - smoothstep(0.63, 0.645, pn) * ${BOG ? '0.03' : '0.10'};
     float cn = evcRdNoise(vec2(u * 1.9 + 4.0, s * 0.35));
-    road *= 1.0 - (1.0 - smoothstep(0.0, 0.025, abs(cn - 0.5))) * 0.16;
+    road *= 1.0 - (1.0 - smoothstep(0.0, 0.025, abs(cn - 0.5))) * ${BOG ? '0.04' : '0.16'};
     col = mix(road, gravel, smoothstep(hw - 0.12, hw + 0.12, au));
     // concrete median strip (fades into asphalt near junctions)
     float med = (1.0 - smoothstep(medW - 0.04, medW + 0.04, au)) * fadeMid;
@@ -208,9 +212,9 @@ const FRAG_COLOR = /* glsl */ `
     float track2 = 1.0 - smoothstep(0.0, 0.3, abs(lc2 - 0.8));
     road *= 1.0 - track2 * 0.065;
     float pn2 = evcRdNoise(vec2(u * 0.4 + 7.0, s * 0.08));
-    road *= 1.0 - smoothstep(0.64, 0.655, pn2) * 0.09;
+    road *= 1.0 - smoothstep(0.64, 0.655, pn2) * ${BOG ? '0.03' : '0.09'};
     float cn2 = evcRdNoise(vec2(u * 2.1 + 9.0, s * 0.4));
-    road *= 1.0 - (1.0 - smoothstep(0.0, 0.03, abs(cn2 - 0.5))) * 0.15;
+    road *= 1.0 - (1.0 - smoothstep(0.0, 0.03, abs(cn2 - 0.5))) * ${BOG ? '0.04' : '0.15'};
     col = mix(road, gravel, smoothstep(hw - 0.12, hw + 0.12, au));
     float wear2 = 0.72 + 0.28 * evcRdNoise(vec2(u * 3.0, s * 1.3));
     // white edge lines
@@ -219,8 +223,8 @@ const FRAG_COLOR = /* glsl */ `
       // arterial: double solid yellow centre line
       col = mix(col, vec3(0.88, 0.68, 0.08), evcLine(au - 0.14, 0.07) * inRoad * fadeMid * wear2 * (isCityMain ? 0.0 : 1.0));
     } else {
-      // collector / local: dashed yellow centre line
-      col = mix(col, vec3(0.9, 0.7, 0.1), evcLine(u, 0.07) * dash * inRoad * fadeMid * wear2);
+      // collector / local: dashed yellow centre line (Our Bogura: white, and none on the narrow town streets)
+      ${BOG ? 'if (hw >= 2.4) col = mix(col, vec3(0.86), evcLine(u, 0.07) * dash * inRoad * fadeMid * wear2);' : 'col = mix(col, vec3(0.9, 0.7, 0.1), evcLine(u, 0.07) * dash * inRoad * fadeMid * wear2);'}
     }
   }
   if (isCityMain) {
@@ -240,7 +244,7 @@ const FRAG_COLOR = /* glsl */ `
   float seamPos = fract(s / 8.0);
   float seamDist = min(seamPos, 1.0 - seamPos);
   float slabJoint = 1.0 - smoothstep(0.018, 0.055, seamDist);
-  col *= 1.0 - slabJoint * 0.055 * inRoad * fadeMid * (isEarth ? 0.0 : 1.0);
+  col *= 1.0 - slabJoint * 0.055 * inRoad * fadeMid * (isEarth ? 0.0 : 1.0) * ${BOG ? '0.0' : '1.0'};
 
   // Junction pads: same concrete colour as the road surface (no separate dark / light finish)
   bool isJunctionPad = hwRaw >= 900.0 && hwRaw < 1900.0;
@@ -276,6 +280,6 @@ export class RoadMaterial extends THREE.MeshLambertMaterial {
       // RAIN: wet asphalt (darker, shiny, puddles, rain rings)
       patchWet(shader, { darken: 0.4, gloss: 1.0, puddle: 1.0 });
     };
-    this.customProgramCacheKey = () => 'evc-road-v18-m6-m8-section';
+    this.customProgramCacheKey = () => 'evc-road-v18-m6-m8-section' + (BOG ? '-bogura' : '');
   }
 }

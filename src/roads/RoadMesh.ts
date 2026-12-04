@@ -1,7 +1,24 @@
 import { Config } from '../core/Config';
 import { chunkOriginX, chunkOriginZ } from '../world/WorldGrid';
-import type { RoadNetwork } from './RoadNetwork';
-import type { PadSpec } from './RoadTypes';
+import type { PadSpec, RoadSpec } from './RoadTypes';
+
+/** What the ribbon builder reads from a road network (RoadNetwork, or the Our Bogura numbered roads: bogura/roads/BoguraRoadNet.ts). */
+export interface RoadMeshSource {
+  ownedSegments(cx: number, cz: number): number[];
+  ownedPads(cx: number, cz: number): PadSpec[];
+  deckPending(s: number): boolean;
+  segmentRoad(s: number): RoadSpec;
+  segmentPoint(s: number): number;
+  segmentHalf(s: number): number;
+  segmentCity(s: number): boolean;
+  /** Extra lift (m) of this segment's ribbon (Our Bogura: a smaller road lies a hair above the bigger one it meets). */
+  segmentLift?(s: number): number;
+}
+/** What the terrain colouring (far chunks) reads from a road network. */
+export interface RoadMaskSource {
+  touchesArea(x0: number, z0: number, x1: number, z1: number): boolean;
+  maskAt(x: number, z: number, step: number, out: Float32Array): void;
+}
 
 /** Asphalt ribbon of one chunk (chunk-local coordinates). Built inside the worker. */
 export interface RoadMeshData {
@@ -30,15 +47,16 @@ export type LatticeHeight = (li: number, lj: number) => number;
  * (+2.5 cm). So a wheel or a foot resting on the collider is on the visible surface - never inside the road, never floating.
  * Bridge decks keep their own height (the deck, not the ground, is the surface there).
  */
-export function buildRoadMesh(roads: RoadNetwork, cx: number, cz: number, lod: number, lattice?: LatticeHeight, step = 0): RoadMeshData | null {
+export function buildRoadMesh(roads: RoadMeshSource, cx: number, cz: number, lod: number, lattice?: LatticeHeight, step = 0, drapeAll = false): RoadMeshData | null {
   if (lod >= LIFT.length) return null;
   const segs = roads.ownedSegments(cx, cz).filter((s) => !roads.deckPending(s)); // STEP 17.1g-a: no ribbon on the island strait structure until its deck mesh exists
   const pads = roads.ownedPads(cx, cz);
   if (segs.length === 0 && pads.length === 0) return null;
   const ox = chunkOriginX(cx);
   const oz = chunkOriginZ(cz);
-  const exact = lod === 0 && lattice !== undefined && step > 0;
-  const lift = exact ? LIFT_PHYSICS : LIFT[lod];
+  // drapeAll (Our Bogura): LOD1 too lies on its own chunk lattice (the road heights are the ground there: no road profile to follow)
+  const exact = (lod === 0 || drapeAll) && lattice !== undefined && step > 0;
+  const lift = exact ? (drapeAll ? 0.03 : LIFT_PHYSICS) * (lod === 0 ? 1 : 3) : LIFT[lod];
 
   /** Collider height at chunk-local (lx, lz): average of the two possible triangle diagonals of the heightfield cell. */
   const field = (lx: number, lz: number): number => {
@@ -54,8 +72,16 @@ export function buildRoadMesh(roads: RoadNetwork, cx: number, cz: number, lod: n
     const d = lattice!(ix + 1, iz + 1);
     const d1 = tx + tz <= 1 ? a + (b - a) * tx + (c - a) * tz : d + (b - d) * (1 - tz) + (c - d) * (1 - tx);
     const d2 = tx >= tz ? a + (b - a) * tx + (d - b) * tz : a + (d - c) * tx + (c - a) * tz;
-    return (d1 + d2) * 0.5;
+    // drapeAll (Our Bogura): never under either triangulation (the terrain mesh cuts its cells along one diagonal, the collider maybe the other)
+    return drapeAll ? Math.max(d1, d2) : (d1 + d2) * 0.5;
   };
+  /**
+   * drapeAll (Our Bogura): the highest ground within half a ribbon cell around the vertex. A ribbon triangle then never dips under a
+   * ridge of the terrain mesh lying between two ribbon vertices (the edge of an embankment top, a lattice fold): no ground pokes through.
+   */
+  const hr = step * 0.5;
+  const drapeY = (lx: number, lz: number): number =>
+    Math.max(field(lx, lz), field(lx + hr, lz), field(lx - hr, lz), field(lx, lz + hr), field(lx, lz - hr));
 
   // vertex budget
   const plan: { s: number; pieces: number; cols: number }[] = [];
@@ -77,7 +103,7 @@ export function buildRoadMesh(roads: RoadNetwork, cx: number, cz: number, lod: n
   const padPos: number[] = [];
   const padInfo: number[] = [];
   const padIdx: number[] = [];
-  for (const pad of pads) addPad(pad, ox, oz, lift, padPos, padInfo, padIdx, vcount);
+  for (const pad of pads) addPad(pad, ox, oz, lift, padPos, padInfo, padIdx, vcount, exact && drapeAll ? drapeY : undefined, Math.max(1, step * 0.5));
   const segV = vcount;
   vcount += padPos.length / 3;
   icount += padIdx.length;
@@ -97,6 +123,7 @@ export function buildRoadMesh(roads: RoadNetwork, cx: number, cz: number, lod: n
     const city = roads.segmentCity(s);
     const segLen = Math.hypot(r.xs[j] - r.xs[i], r.zs[j] - r.zs[i]);
     const onDeck = r.bridgeOf[i] >= 0 || r.bridgeOf[j] >= 0;
+    const segLift = lift + (roads.segmentLift ? roads.segmentLift(s) : 0);
     const base = v;
     const kA = r.halfAt ? Math.max(0.02, r.halfAt[i] / r.halfWidth) : 1, kB = r.halfAt ? Math.max(0.02, r.halfAt[j] / r.halfWidth) : 1;   // AUTO MERGE: ribbon scale at the segment ends (1 = full width)
     for (let k = 0; k <= pieces; k++) {
@@ -114,7 +141,7 @@ export function buildRoadMesh(roads: RoadNetwork, cx: number, cz: number, lod: n
         const lx = cxm + nxm * u - ox;
         const lz = czm + nzm * u - oz;
         positions[v * 3] = lx;
-        positions[v * 3 + 1] = (exact && !onDeck ? field(lx, lz) : ym) + lift;
+        positions[v * 3 + 1] = (exact && !onDeck ? (drapeAll ? drapeY(lx, lz) : field(lx, lz)) : ym) + segLift;
         positions[v * 3 + 2] = lz;
         normals[v * 3 + 1] = 1;
         info[v * 4] = u;
@@ -154,13 +181,14 @@ export function buildRoadMesh(roads: RoadNetwork, cx: number, cz: number, lod: n
  * so no lattice lookup is needed. Vertex info follows the ribbon convention (x across, y along, z = half width / paint, w = end distance):
  *   asphalt: huge half width, no lines (w = 0); gravel border: |x| beyond the half width; paint quads: z = -1 white / -2 yellow.
  */
-function addPad(pad: PadSpec, ox: number, oz: number, lift: number, pos: number[], info: number[], idx: number[], base: number): void {
+function addPad(pad: PadSpec, ox: number, oz: number, lift: number, pos: number[], info: number[], idx: number[], base: number, drape?: (lx: number, lz: number) => number, edge = 4): void {
   // pads where only local streets meet (no road of tier 1-3) are drawn in the local style: the shader knows them by the larger half width
-  const HW = pad.arms.every((a) => a.kind === 'local') ? 1100 : 1000;
+  const HW = pad.arms.length > 0 && pad.arms.every((a) => a.kind === 'local') ? 1100 : 1000;
   const o = pad.outline;
   const g = pad.gravel;
   const nv = o.length / 2;
-  const planeY = (x: number, z: number): number => pad.y + pad.a * (x - pad.x) + pad.b * (z - pad.z);
+  // drape (Our Bogura): the pad lies on the chunk lattice like the ribbons (the ground there is the road surface), in rings so it follows it
+  const planeY = drape ? (x: number, z: number): number => drape(x - ox, z - oz) : (x: number, z: number): number => pad.y + pad.a * (x - pad.x) + pad.b * (z - pad.z);
   const vert = (x: number, z: number, y: number, u: number, sAlong: number, hw: number): number => {
     const i = (pos.length / 3);
     pos.push(x - ox, y, z - oz);
@@ -175,13 +203,44 @@ function addPad(pad: PadSpec, ox: number, oz: number, lift: number, pos: number[
     if (nyUp >= 0) idx.push(a, b, c);
     else idx.push(a, c, b);
   };
-  // asphalt fan from the centre
+  // asphalt fan from the centre (draped: in RINGS rings, each edge split so no triangle is longer than ~4 m)
   const c = vert(pad.x, pad.z, planeY(pad.x, pad.z) + lift, 0, 0, HW);
-  const ring: number[] = [];
-  for (let k = 0; k < nv; k++) ring.push(vert(o[k * 2], o[k * 2 + 1], planeY(o[k * 2], o[k * 2 + 1]) + lift, o[k * 2] - pad.x, o[k * 2 + 1] - pad.z, HW));
-  for (let k = 0; k < nv; k++) tri(c, ring[k], ring[(k + 1) % nv]);
-  // gravel border
-  for (let k = 0; k < nv; k++) {
+  let ring: number[] = [];
+  if (!drape) {
+    for (let k = 0; k < nv; k++) ring.push(vert(o[k * 2], o[k * 2 + 1], planeY(o[k * 2], o[k * 2 + 1]) + lift, o[k * 2] - pad.x, o[k * 2 + 1] - pad.z, HW));
+    for (let k = 0; k < nv; k++) tri(c, ring[k], ring[(k + 1) % nv]);
+  } else {
+    // the outline, densified (<= 4 m edges)
+    const ex: number[] = [], ez: number[] = [], src: number[] = [];
+    for (let k = 0; k < nv; k++) {
+      const k2 = (k + 1) % nv, x0 = o[k * 2], z0 = o[k * 2 + 1], x1 = o[k2 * 2], z1 = o[k2 * 2 + 1];
+      const m = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / edge));
+      for (let q = 0; q < m; q++) { ex.push(x0 + ((x1 - x0) * q) / m); ez.push(z0 + ((z1 - z0) * q) / m); src.push(k); }
+    }
+    const ne = ex.length;
+    let rmax = 0;
+    for (let k = 0; k < ne; k++) rmax = Math.max(rmax, Math.hypot(ex[k] - pad.x, ez[k] - pad.z));
+    const RINGS = Math.max(1, Math.ceil(rmax / edge));
+    let prev: number[] | null = null;
+    for (let rr = 1; rr <= RINGS; rr++) {
+      const t = rr / RINGS;
+      const cur: number[] = [];
+      for (let k = 0; k < ne; k++) {
+        const x = pad.x + (ex[k] - pad.x) * t, z = pad.z + (ez[k] - pad.z) * t;
+        cur.push(vert(x, z, planeY(x, z) + lift, x - pad.x, z - pad.z, HW));
+      }
+      for (let k = 0; k < ne; k++) {
+        const k2 = (k + 1) % ne;
+        if (!prev) tri(c, cur[k], cur[k2]);
+        else { tri(prev[k], cur[k], cur[k2]); tri(prev[k], cur[k2], prev[k2]); }
+      }
+      prev = cur;
+    }
+    void src;
+    ring = [];
+  }
+  // gravel border (not on a draped pad: its arms bring their own shoulders)
+  for (let k = 0; k < (drape ? 0 : nv); k++) {
     const k2 = (k + 1) % nv;
     const a0 = vert(o[k * 2], o[k * 2 + 1], planeY(o[k * 2], o[k * 2 + 1]) + lift, HW + 1, o[k * 2 + 1] - pad.z, HW);
     const a1 = vert(o[k2 * 2], o[k2 * 2 + 1], planeY(o[k2 * 2], o[k2 * 2 + 1]) + lift, HW + 1, o[k2 * 2 + 1] - pad.z, HW);
@@ -207,7 +266,7 @@ function addPad(pad: PadSpec, ox: number, oz: number, lift: number, pos: number[
 }
 
 /** Per-vertex road coverage (asphalt, asphalt+shoulder) for the terrain shader, or null if no road touches the chunk. */
-export function buildRoadMask(roads: RoadNetwork, cx: number, cz: number, n: number, totalVertices: number): Float32Array | null {
+export function buildRoadMask(roads: RoadMaskSource, cx: number, cz: number, n: number, totalVertices: number): Float32Array | null {
   const S = Config.world.chunkSize;
   const ox = chunkOriginX(cx);
   const oz = chunkOriginZ(cz);

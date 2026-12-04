@@ -71,7 +71,16 @@ export function roadRaise(L: OsmLine, x: number, z: number): number {
 }
 
 /** Half width (m) of the flat top: carriageway + shoulder. */
-function topHalf(L: OsmLine): number { return L.w / 2 + (L.c === 0 ? 1.9 : L.c === 1 ? 1.4 : 1.0); } // the drawn shoulders / verges (OsmRoadLayer) + 0.3 m: no ribbon edge over a slope
+function topHalf(L: OsmLine): number {
+  // a numbered real road: its EVCity ribbon (asphalt + shy + gravel shoulder, bogura/roads/BoguraRoadNet.ts) + 0.3 m
+  if (L.real) return L.w / 2 + (L.c === 0 ? 2.3 : L.sl ? 0.9 : L.c === 1 ? 1.4 : 1.0);
+  return L.w / 2 + (L.c === 0 ? 1.9 : L.c === 1 ? 1.4 : 1.0); // the drawn shoulders / verges (OsmRoadLayer) + 0.3 m: no ribbon edge over a slope
+}
+/** Half width (m) of what is driven / drawn on: here the road's own surface wins over another road's side slope. */
+function ownHalf(L: OsmLine): number {
+  if (L.real) return L.w / 2 + (L.c === 0 ? 2.0 : L.sl ? 0.6 : L.c === 1 ? 1.0 : 0.5);
+  return L.w / 2 + 0.3;
+}
 
 // ---------- railway distance (level crossings)
 const RCELL = 250;
@@ -350,7 +359,7 @@ function computeLift(ti: number, tj: number): Surf {
       const minx = Math.min(a.x, b.x) - reach, maxx = Math.max(a.x, b.x) + reach, minz = Math.min(a.z, b.z) - reach, maxz = Math.max(a.z, b.z) + reach;
       if (maxx < X0 || minx > X0 + OSM_TILE || maxz < Z0 || minz > Z0 + OSM_TILE) continue;
       const id = segs.length / SEGF;
-      segs.push(a.x, a.z, b.x, b.z, a.V, b.V, hw, reach, L.w / 2 + 0.3);
+      segs.push(a.x, a.z, b.x, b.z, a.V, b.V, hw, reach, ownHalf(L));
       for (let cx = Math.floor(Math.max(minx, X0) / SC); cx <= Math.floor(Math.min(maxx, X0 + OSM_TILE - 0.01) / SC); cx++)
         for (let cz = Math.floor(Math.max(minz, Z0) / SC); cz <= Math.floor(Math.min(maxz, Z0 + OSM_TILE - 0.01) / SC); cz++) {
           const key = (cx + 32768) * 65536 + (cz + 32768);

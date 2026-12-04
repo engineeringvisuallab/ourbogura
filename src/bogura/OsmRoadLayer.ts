@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { boguraRoadNet, type BoguraRoadNet } from './roads/BoguraRoadNet';
 import { AREAS } from './areas/BoguraAreas';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
@@ -208,6 +209,40 @@ class Builder {
 }
 
 /** Splits a line where it enters a real area (the area draws its own plaza). */
+/**
+ * REAL ROADS: the stretches of a draped OSM line (x, y, z ...) that do NOT lie on the asphalt of a numbered road; the cut points are found
+ * by bisection, so the ribbon stops right at the asphalt edge. A road that goes on from the very end of a numbered road is not cut.
+ */
+function cutByReal(pts: number[], net: BoguraRoadNet): number[][] {
+  const n = pts.length / 3;
+  const on = (x: number, z: number): boolean => net.onAsphalt(x, z, 0, true);
+  const out: number[][] = [];
+  let cur: number[] = [];
+  let prevIn = on(pts[0], pts[2]);
+  if (!prevIn) cur.push(pts[0], pts[1], pts[2]);
+  for (let k = 1; k < n; k++) {
+    const x = pts[k * 3], y = pts[k * 3 + 1], z = pts[k * 3 + 2];
+    const isIn = on(x, z);
+    if (isIn !== prevIn) {
+      let lo = 0, hi = 1;
+      const ax = pts[k * 3 - 3], ay = pts[k * 3 - 2], az = pts[k * 3 - 1];
+      for (let it = 0; it < 12; it++) {
+        const t = (lo + hi) / 2;
+        if (on(ax + (x - ax) * t, az + (z - az) * t) === prevIn) lo = t;
+        else hi = t;
+      }
+      const t = prevIn ? hi : lo;
+      const e = [ax + (x - ax) * t, ay + (y - ay) * t, az + (z - az) * t];
+      if (prevIn) cur = [...e];
+      else { cur.push(...e); out.push(cur); cur = []; }
+    }
+    if (!isIn) cur.push(x, y, z);
+    prevIn = isIn;
+  }
+  if (cur.length) out.push(cur);
+  return out.filter((q) => q.length >= 6);
+}
+
 function outsideAreas(p: Float64Array): number[][] {
   const out: number[][] = [];
   let cur: number[] = [];
@@ -277,6 +312,7 @@ export class OsmRoadLayer {
     this.brickMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: brickTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   }
 
+  private readonly net = boguraRoadNet();
   private readonly kerbGeo = new THREE.BoxGeometry(1.0, 0.32, 0.3);
   private readonly postGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
   private readonly propMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
@@ -421,7 +457,11 @@ export class OsmRoadLayer {
     return body;
   }
 
-  private line(b: Builder, L: OsmLine, p: number[], bb: Builder, pr: Props): void {
+  private line(b: Builder, L: OsmLine, p: number[], bb: Builder, pr: Props, given?: number[]): void {
+    if (given) {
+      if (given.length >= 6) this.surface(b, L, given, bb, pr);
+      return;
+    }
     // resample every STEP m, drape on the ground
     const pts: number[] = [];
     for (let k = 0; k + 3 < p.length; k += 2) {
@@ -443,6 +483,20 @@ export class OsmRoadLayer {
     }
     const hw = L.w / 2;
     if (L.fly) { this.flyover(b, L, pts, hw, pr); return; }
+    if (!L.real && !L.bridge && this.net) {
+      // REAL ROADS: an OSM ribbon stops at the asphalt edge of a numbered road (that asphalt is the EVCity ribbon), so nothing lies on it
+      const parts = cutByReal(pts, this.net);
+      if (parts.length !== 1 || parts[0].length !== pts.length) {
+        for (const q of parts) this.line(b, L, [], bb, pr, q);
+        return;
+      }
+    }
+    this.surface(b, L, pts, bb, pr);
+  }
+
+  /** The ribbons (and props) of one stretch of a line, pts = x, y, z ... */
+  private surface(b: Builder, L: OsmLine, pts: number[], bb: Builder, pr: Props): void {
+    const hw = L.w / 2;
     if (L.surf === 'rcc' || L.surf === 'earth') {
       // hand-drawn concrete (RCC) or earth (kacha) road
       b.ribbon(pts, hw + 0.6, 0, SHOULDER, -0.012);
@@ -483,27 +537,30 @@ export class OsmRoadLayer {
     // village surfaces: worn asphalt, HBB brick, RCC, earth (fixed per line)
     void rnd; void village; void bb; // 2026-12-04 (Roktim): village roads are GOOD asphalt too (brick / RCC / earth only where drawn by hand in a KML)
     const col = big ? (twin ? ASPH_HWY : ASPH_MAIN) : L.c === 1 ? ASPH_ZILA : town ? ASPH_TOWN : ASPH_WORN;
-    // shoulders / verges
-    const sh = town ? 0.4 : big ? 1.6 : L.c === 1 ? 1.1 : 0.7;
-    b.ribbon(pts, hw + sh, 0, big && !town ? SHOULDER_HWY : VERGE, -0.012);
-    b.ribbon(pts, hw, 0, col, dy);
-    // markings
-    const edge = (off: number): void => { b.ribbon(pts, 0.075, off, WHITE, dy + 0.015); b.ribbon(pts, 0.075, -off, WHITE, dy + 0.015); };
-    if (twin) {
-      edge(hw - 0.3);
-      b.ribbon(pts, 0.075, 0, WHITE, dy + 0.015, 3); // lane line of the 2-lane carriageway
-    } else if (big && !town) {
-      edge(hw - 0.3);
-      b.ribbon(pts, 0.07, 0, WHITE, dy + 0.015, 3);
-    } else if (L.c === 1 && L.w >= 4.4 && !town) {
-      edge(hw - 0.25);
-      b.ribbon(pts, 0.065, 0, WHITE, dy + 0.015, 2.5);
-    } else if (big || (L.c === 1 && L.w >= 5)) {
-      b.ribbon(pts, 0.065, 0, WHITE, dy + 0.015, 3); // town: a dashed centre line only
+    // a numbered REAL road: the asphalt, shoulders and paint are the EVCity ribbon (BoguraRoadNet); only the kerbs, rails, median and footpaths are built here
+    if (!L.real) {
+      // shoulders / verges
+      const sh = town ? 0.4 : big ? 1.6 : L.c === 1 ? 1.1 : 0.7;
+      b.ribbon(pts, hw + sh, 0, big && !town ? SHOULDER_HWY : VERGE, -0.012);
+      b.ribbon(pts, hw, 0, col, dy);
+      // markings
+      const edge = (off: number): void => { b.ribbon(pts, 0.075, off, WHITE, dy + 0.015); b.ribbon(pts, 0.075, -off, WHITE, dy + 0.015); };
+      if (twin) {
+        edge(hw - 0.3);
+        b.ribbon(pts, 0.075, 0, WHITE, dy + 0.015, 3); // lane line of the 2-lane carriageway
+      } else if (big && !town) {
+        edge(hw - 0.3);
+        b.ribbon(pts, 0.07, 0, WHITE, dy + 0.015, 3);
+      } else if (L.c === 1 && L.w >= 4.4 && !town) {
+        edge(hw - 0.25);
+        b.ribbon(pts, 0.065, 0, WHITE, dy + 0.015, 2.5);
+      } else if (big || (L.c === 1 && L.w >= 5)) {
+        b.ribbon(pts, 0.065, 0, WHITE, dy + 0.015, 3); // town: a dashed centre line only
+      }
+      // dusty / worn edges on the smaller roads and in town
+      if (town && !big) { b.ribbon(pts, 0.25, hw - 0.12, DUST, dy + 0.008); b.ribbon(pts, 0.25, -(hw - 0.12), DUST, dy + 0.008); } // a little town dust at the kerb
+      if (!big && !town && L.w >= 3.6) edge(hw - 0.2); // union / village asphalt: thin white edge lines (LGED)
     }
-    // dusty / worn edges on the smaller roads and in town
-    if (town && !big) { b.ribbon(pts, 0.25, hw - 0.12, DUST, dy + 0.008); b.ribbon(pts, 0.25, -(hw - 0.12), DUST, dy + 0.008); } // a little town dust at the kerb
-    if (!big && !town && L.w >= 3.6) edge(hw - 0.2); // union / village asphalt: thin white edge lines (LGED)
     if (!twin) {
       if (town && big) this.footpaths(b, L, pts, hw, [1, -1], pr);
       return;

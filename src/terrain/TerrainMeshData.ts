@@ -6,6 +6,7 @@ import { buildRailMesh, type RailMeshData } from '../rail/RailMesh';
 import { TunnelHoles, terrainTrianglesWithHoles } from '../rail/RailTunnel';
 import { buildPortMesh, getPortLayout, type PortMeshData } from '../port';
 import type { TerrainGenerator } from './TerrainGenerator';
+import { boguraRoadNet } from '../bogura/roads/BoguraRoadNet';
 
 /** Water surface for one chunk (rivers, lakes, sea). Vertices sit on the same grid as the terrain. */
 export interface WaterMeshData {
@@ -145,7 +146,9 @@ export function buildChunkMeshData(
   const water = buildWater(n, step, heights, level, flowX, flowZ);
   minH -= skirtDepth;
 
-  const roadMask = buildRoadMask(gen.roads, cx, cz, n, total);
+  const bogNet = boguraRoadNet(); // OUR BOGURA: the numbered real roads instead of the (empty) EVCity network
+  // (Our Bogura: no road colour in the near chunks: the ribbons are there, and the lattice-sampled colour made saw-tooth edges beside them)
+  const roadMask = bogNet && lod < 2 ? null : buildRoadMask(bogNet ?? gen.roads, cx, cz, n, total);
   const cityMask = buildCityMask(gen, cx, cz, n, total);
   // lattice heights for the road ribbon: the chunk's own padded grid where it reaches, the generator beyond it
   const outside = new Map<number, number>();
@@ -160,7 +163,7 @@ export function buildChunkMeshData(
     }
     return h;
   };
-  const road = buildRoadMesh(gen.roads, cx, cz, lod, lattice, step);
+  const road = buildRoadMesh(bogNet ?? gen.roads, cx, cz, lod, lattice, step, bogNet !== null);
   const rail = buildRailMesh(gen.rail, cx, cz, lod, (x, z) => {
     gen.sample(x, z, sc);
     return sc.h;
