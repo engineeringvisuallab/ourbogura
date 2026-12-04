@@ -33,7 +33,7 @@ const SIDEWALK = Config.city.roadside.sidewalk.toFixed(3);
 // highway section of bogura/roads (median 2.2 m, 2 x 3.65 m lanes, 0.5 m outer shy: half width 8.9 m)
 const BOG = Config.bogura.enabled;
 const SECTION_GLSL = `vec4 evcSection(float hw) {
-${BOG ? '  if (abs(hw - 8.9) < 0.02) return vec4(1.1, 3.65, 0.0, 2.0);' : ''}
+${BOG ? '  if (abs(hw - 8.9) < 0.02) return vec4(1.1, 3.65, 0.0, 2.0);\n  if (abs(hw - 10.5) < 0.02) return vec4(0.5, 3.65, 0.5, 2.0);\n  if (abs(hw - 8.8) < 0.02) return vec4(0.5, 3.5, 0.3, 2.0);' : ''}
 ${DIVIDED_SECTIONS.map((d) => `  if (abs(hw - ${d.halfWidth.toFixed(3)}) < 0.02) return vec4(${d.medianHalf.toFixed(3)}, ${d.laneW.toFixed(3)}, ${d.shyMedian.toFixed(3)}, ${d.lanesPerDir.toFixed(1)});`).join('\n')}
 ${sectionGlslLine()}
   return vec4(0.0);
@@ -128,7 +128,8 @@ const FRAG_COLOR = /* glsl */ `
     bool ringM8 = edg.z > 0.0;
     float onLanes = ringM8 ? step(0.0, v) * step(v, sec.w) : 1.0;
     float yAt = ringM8 ? edg.x : medH + 0.35;
-    float wAt = ringM8 ? edg.y : hw - 0.45;
+    // Our Bogura: the white edge line at the outer edge of the lanes (the paved shoulder lies outside it)
+    float wAt = ringM8 ? edg.y : ${BOG ? 'min(hw - 0.45, medH + sec.z + sec.w * laneW + 0.12)' : 'hw - 0.45'};
     float yW = ringM8 ? edg.z : 0.09;
     float wW = ringM8 ? edg.z : 0.1;
     float lW = ringM8 ? edg.z : 0.08;

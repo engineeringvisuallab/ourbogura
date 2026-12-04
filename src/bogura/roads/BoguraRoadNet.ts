@@ -25,6 +25,11 @@ const KIND: Record<BoguraRoad['cls'], { kind: RoadKind; tier: RoadTier; kmh: num
   village: { kind: 'collector', tier: 3, kmh: 30 },
 };
 
+/** Asphalt half width of a piece at segment i, t (a widening has halfAt). */
+function halfOf(r: RoadSpec, i: number, t: number): number {
+  return r.halfAt ? r.halfAt[i] + (r.halfAt[i + 1] - r.halfAt[i]) * t : r.halfWidth;
+}
+
 /** One drawn piece of a numbered road. */
 export interface BoguraPiece extends RoadSpec {
   no: string;
@@ -150,6 +155,12 @@ export class BoguraRoadNet {
       nz[i] = -tx;
     }
     const [halfWidth, medianHalf, laneW, shyOuter, lanesPerDir] = d.sec;
+    // a widening (Naogaon road bus stands): the asphalt half width goes linearly from tp[0] to tp[1] along the piece
+    let halfAt: Float32Array | undefined;
+    if (d.tp) {
+      halfAt = new Float32Array(n);
+      for (let i = 0; i < n; i++) halfAt[i] = d.tp[0] + ((d.tp[1] - d.tp[0]) * cum[i]) / (cum[n - 1] || 1);
+    }
     const K = KIND[d.cls];
     const piece: BoguraPiece = {
       id: this.roads.length,
@@ -163,7 +174,7 @@ export class BoguraRoadNet {
       laneW,
       shyOuter,
       planHalfWidth: halfWidth,
-      shoulder: SHOULDER[d.cls],
+      shoulder: d.sh ?? SHOULDER[d.cls],
       lanes: lanesPerDir * 2,
       speedKmh: K.kmh,
       maxGrade: 0.06,
@@ -176,6 +187,7 @@ export class BoguraRoadNet {
       cum,
       length: cum[n - 1],
       bridgeOf: new Int16Array(n).fill(-1),
+      halfAt,
       no: d.no,
       cls: d.cls,
       lift: LIFT[d.cls],
@@ -242,7 +254,7 @@ export class BoguraRoadNet {
       const t0 = ((x - ax) * dx + (z - az) * dz) / l2;
       if (interior && ((i === 0 && t0 <= 0) || (i === r.xs.length - 2 && t0 >= 1))) continue;
       const t = Math.max(0, Math.min(1, t0));
-      if (Math.hypot(ax + dx * t - x, az + dz * t - z) < r.halfWidth + margin) return true;
+      if (Math.hypot(ax + dx * t - x, az + dz * t - z) < halfOf(r, i, t) + margin) return true;
     }
     return false;
   }
@@ -261,8 +273,9 @@ export class BoguraRoadNet {
       const l2 = dx * dx + dz * dz || 1e-9;
       const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / l2));
       const d = Math.hypot(ax + dx * t - x, az + dz * t - z);
-      const a = 1 - smooth(r.halfWidth * 0.9, r.halfWidth + soft, d);
-      const b = 1 - smooth((r.halfWidth + r.shoulder) * 0.95, r.halfWidth + r.shoulder + soft, d);
+      const hw = halfOf(r, i, t);
+      const a = 1 - smooth(hw * 0.9, hw + soft, d);
+      const b = 1 - smooth((hw + r.shoulder) * 0.95, hw + r.shoulder + soft, d);
       if (a > out[0]) out[0] = a;
       if (b > out[1]) out[1] = b;
     }

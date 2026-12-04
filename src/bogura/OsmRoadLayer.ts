@@ -4,7 +4,8 @@ import { AREAS } from './areas/BoguraAreas';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CITY_ROADS } from './BoguraAdmin';
-import { FLY, OSM_TILE, crossingNear, flyBeside, flyLift, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
+import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
+import { FLY, FOOT_W, OSM_TILE, crossingNear, flyBeside, flyLift, footInner, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
 import { ensureRoadLift } from './RoadLift';
 
 /**
@@ -17,6 +18,11 @@ const SHOW = 3200;
 const DROP = 4600;
 const STEP = 8;
 const LIFT = 0.09;
+/** A highway bridge piece at a road overpass (tools/make_bogura_overpasses.py). */
+function isOverpass(ax: number, az: number, bx: number, bz: number): boolean {
+  const x = (ax + bx) / 2, z = (az + bz) / 2;
+  return BOGURA_OVERPASSES.some(([cx, cz, , , h]) => Math.hypot(x - cx, z - cz) < h + 25);
+}
 
 const col = (hex: number): THREE.Color => new THREE.Color(hex);
 const WHITE = col(0xeeeee6);
@@ -492,6 +498,63 @@ export class OsmRoadLayer {
       }
     }
     this.surface(b, L, pts, bb, pr);
+    if (L.bridge && L.c === 0 && n >= 2 && isOverpass(pts[0], pts[2], pts[(n - 1) * 3], pts[(n - 1) * 3 + 2])) this.overpass(L, pts, hw, pr);
+  }
+
+  /** ROAD OVERPASS (Shimabari): the highway bridge over a road: deck slab, parapets, piers clear of the road below, abutment walls. */
+  private overpass(L: OsmLine, pts: number[], hw: number, pr: Props): void {
+    void L;
+    const n = pts.length / 3;
+    const W = hw + 0.5, DECK = 1.2;
+    const tot = Math.hypot(pts[(n - 1) * 3] - pts[0], pts[(n - 1) * 3 + 2] - pts[2]);
+    let sAcc = 0, lastPier = 0;
+    for (let k = 0; k + 1 < n; k++) {
+      const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
+      const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len, nx = -tz, nz = tx;
+      const ya = pts[k * 3 + 1] + LIFT, yb = pts[k * 3 + 4] + LIFT;
+      // driving surface collider
+      const v0 = pr.deck.length / 3;
+      pr.deck.push(ax + nx * W, ya, az + nz * W, ax - nx * W, ya, az - nz * W, bx + nx * W, yb, bz + nz * W, bx - nx * W, yb, bz - nz * W);
+      pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+      for (const sd of [1, -1]) {
+        const ex = nx * W * sd, ez = nz * W * sd, ix = nx * (W - 0.3) * sd, iz = nz * (W - 0.3) * sd;
+        pr.st.quad1([ax + ex, ya, az + ez], [bx + ex, yb, bz + ez], [bx + ex, yb + 0.9, bz + ez], [ax + ex, ya + 0.9, az + ez], PARAPET);
+        pr.st.quad1([ax + ex, ya + 0.9, az + ez], [bx + ex, yb + 0.9, bz + ez], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
+        pr.st.quad1([ax + ix, ya, az + iz], [bx + ix, yb, bz + iz], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
+        pr.walls.push([ax + ex - nx * 0.15 * sd, az + ez - nz * 0.15 * sd, bx + ex - nx * 0.15 * sd, bz + ez - nz * 0.15 * sd, Math.min(ya, yb) - 0.2, 1.15]);
+        pr.st.quad1([ax + ex, ya - DECK, az + ez], [bx + ex, yb - DECK, bz + ez], [bx + ex, yb, bz + ez], [ax + ex, ya, az + ez], CONCRETE); // slab edge
+      }
+      // underside of the slab (seen from the road below)
+      const U = [[ax + nx * W, ya - DECK, az + nz * W], [bx + nx * W, yb - DECK, bz + nz * W], [bx - nx * W, yb - DECK, bz - nz * W], [ax - nx * W, ya - DECK, az - nz * W]];
+      pr.st.quad1(U[0], U[1], U[2], U[3], CONCRETE);
+      pr.st.quad1(U[3], U[2], U[1], U[0], CONCRETE);
+      // piers (a row across the deck) every ~10 m, not on the road below
+      const step = 10;
+      for (let s = Math.ceil((sAcc + 0.01) / step) * step; s < sAcc + len; s += step) {
+        if (s < 3 || s > tot - 3 || s - lastPier < step - 0.5) continue;
+        const u = (s - sAcc) / len, px = ax + (bx - ax) * u, pz = az + (bz - az) * u, y1 = ya + (yb - ya) * u - DECK;
+        let clear = true;
+        for (const o of [-W + 1, 0, W - 1]) if (this.net?.onAsphalt(px + nx * o, pz + nz * o, 1.5)) clear = false;
+        if (!clear) continue;
+        lastPier = s;
+        for (const o of [-W + 1.2, 0, W - 1.2]) {
+          const qx = px + nx * o, qz = pz + nz * o, g = this.ground(qx, qz) - 0.3;
+          if (y1 - g < 1) continue;
+          pr.st.box(qx, qz, g, y1, 0.45, 0.45, tx, tz, PIER);
+          pr.boxes.push([qx, qz, g, y1, 0.45, 0.45, tx, tz]);
+        }
+        pr.st.box(px, pz, y1 - 0.6, y1, W - 0.3, 0.6, tx, tz, CONCRETE); // pier cap across the deck
+      }
+      sAcc += len;
+    }
+    // abutment walls at both ends: the approach embankment ends in a vertical concrete wall
+    for (const [k, dir] of [[0, 1], [n - 1, -1]] as const) {
+      const x = pts[k * 3], z = pts[k * 3 + 2], y = pts[k * 3 + 1] + LIFT;
+      const k2 = k + dir, tx0 = pts[k2 * 3] - x, tz0 = pts[k2 * 3 + 2] - z, l = Math.hypot(tx0, tz0) || 1, tx = tx0 / l, tz = tz0 / l;
+      const ax = x + tx * 0.6, az = z + tz * 0.6;
+      const g = Math.min(this.ground(ax - tz * W, az + tx * W), this.ground(ax + tz * W, az - tx * W), this.ground(ax + tx * 4, az + tz * 4)) - 0.5;
+      pr.st.box(ax, az, g, y - DECK + 0.1, W + 2, 0.6, tx, tz, RE_WALL);
+    }
   }
 
   /** The ribbons (and props) of one stretch of a line, pts = x, y, z ... */
@@ -576,7 +639,7 @@ export class OsmRoadLayer {
         // a side road / crossing / U-turn joins here: no kerb, rail or footpath across it
         const open = crossingNear(L, (ax + bx) / 2, (az + bz) / 2, 13, tx, tz);
         if (!g) {
-          if (city && !open) this.footpathPiece(b, ax, az, bx, bz, nx, nz, hw, pr);
+          if (city && !open) this.footpathPiece(b, ax, az, bx, bz, nx, nz, hw, pr, L);
           // the service lane outside a highway carriageway: kerb blocks at the carriageway edge, a guardrail on the separator
           const sv = !city && !open && !flyBeside((ax + bx) / 2, (az + bz) / 2, nx, nz, 0, 10) ? serviceLane(L, (ax + bx) / 2, (az + bz) / 2, tx, tz, side) : null;
           if (sv) {
@@ -730,20 +793,25 @@ export class OsmRoadLayer {
 
   /** Raised concrete footpath (2 m, kerb 18 cm) along both sides of a town main road. */
   private footpaths(b: Builder, L: OsmLine, pts: number[], hw: number, sides: number[], pr: Props): void {
-    void L;
     const n = pts.length / 3;
     for (const side of sides) for (let k = 0; k + 1 < n; k++) {
       const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
       const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len;
-      this.footpathPiece(b, ax, az, bx, bz, -tz * side, tx * side, hw, pr);
+      this.footpathPiece(b, ax, az, bx, bz, -tz * side, tx * side, hw, pr, L);
     }
   }
-  private footpathPiece(b: Builder, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, hw: number, pr: Props): void {
+  private footpathPiece(b: Builder, ax: number, az: number, bx: number, bz: number, nx: number, nz: number, hw: number, pr: Props, L?: OsmLine): void {
     void pr;
-    const k0 = hw + 0.05, k1 = hw + 2.1;
+    // from the real asphalt edge (EVCity ribbon) out; laid on the ground every <= 2 m like the road ribbon (the ground under it is the road's
+    // own level ground, RoadLift), so it neither floats nor sinks between the line's points
+    const k0 = L ? footInner(L) : hw + 0.05, k1 = k0 + FOOT_W;
     const P = (x: number, z: number, m: number, up: number): number[] => { const X = x + nx * m, Z = z + nz * m; return [X, this.ground(X, Z) + LIFT + up, Z]; };
-    b.quad(P(ax, az, k0, 0), P(bx, bz, k0, 0), P(bx, bz, k0, 0.18), P(ax, az, k0, 0.18), KERB_FACE);
-    b.quad(P(ax, az, k0, 0.18), P(bx, bz, k0, 0.18), P(bx, bz, k1, 0.18), P(ax, az, k1, 0.18), FOOTPATH);
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+    for (let s = 0; s < n; s++) {
+      const x0 = ax + ((bx - ax) * s) / n, z0 = az + ((bz - az) * s) / n, x1 = ax + ((bx - ax) * (s + 1)) / n, z1 = az + ((bz - az) * (s + 1)) / n;
+      b.quad(P(x0, z0, k0, 0), P(x1, z1, k0, 0), P(x1, z1, k0, 0.18), P(x0, z0, k0, 0.18), KERB_FACE);
+      b.quad(P(x0, z0, k0, 0.18), P(x1, z1, k0, 0.18), P(x1, z1, k1, 0.18), P(x0, z0, k1, 0.18), FOOTPATH);
+    }
   }
 
   dispose(): void {

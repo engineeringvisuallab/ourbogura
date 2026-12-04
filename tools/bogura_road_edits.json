@@ -1,6 +1,8 @@
 {
   "_help": "Corrections of the real roads, by road number (key 3 in the game shows the numbers). Then run: python3 tools/make_bogura_roads.py <make_bogura_highway.py output> public/data/osm-roads. delete = road numbers to remove; reshape = number -> new centre line [[x, z], ...] (game metres); add = new roads {no, name, cls: hwy / sl / zila / town, w (m), pts: [[x, z], ...]}.",
-  "delete": [],
+  "delete": [
+    "V-03797"
+  ],
   "reshape": {},
   "add": []
 }

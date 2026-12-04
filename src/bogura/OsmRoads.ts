@@ -40,6 +40,12 @@ export interface OsmLine {
   fly?: { s0: number; len: number };
   /** a line of a numbered real road (tools/make_bogura_roads.py, tile field r = 1): its asphalt is the EVCity ribbon (bogura/roads/BoguraRoadNet.ts) */
   real?: boolean;
+  /** a real road: its drawn ribbon (asphalt + gravel) reaches this far (m) from the line (tile field k) */
+  edge?: number;
+  /** a real road: its asphalt edge (m) from the line (tile field a); a town main road's footpath starts there */
+  asph?: number;
+  /** a real road: a carriageway of a divided road (tile field dv) */
+  div?: boolean;
   /** traffic direction: 0 two-way, 1 only along p, -1 only against p (a carriageway of a divided road; worked out by `oneway`) */
   dir?: number;
 }
@@ -54,7 +60,7 @@ export interface OsmTile {
   verts: Map<number, number[]>;
 }
 
-interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; w?: number; x?: number; f?: [number, number]; r?: number; p: number[] }[] }
+interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; w?: number; x?: number; f?: [number, number]; r?: number; k?: number; a?: number; dv?: number; p: number[] }[] }
 
 let base = '';
 let tileSet: Set<string> | null = null;
@@ -233,6 +239,9 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     if (L.x === 2) { o.sl = true; o.town = false; }
     if (L.x === 3) o.sl = true; // an OSM side road moved onto the service lane line
     if (L.r === 1) o.real = true;
+    if (L.k) o.edge = L.k;
+    if (L.a) o.asph = L.a;
+    if (L.dv) o.div = true;
     if (L.f) { o.fly = { s0: L.f[0], len: L.f[1] }; o.town = false; }
     all.push(o);
   }
@@ -528,4 +537,14 @@ export function crossingNear(L: OsmLine, x: number, z: number, r: number, tx: nu
 export function flyBeside(x: number, z: number, nx: number, nz: number, d0: number, d1: number): boolean {
   for (let d = d0; d <= d1; d += 1) if (segAt(x + nx * d, z + nz * d, 1.2, (o) => o.fly !== undefined)) return true;
   return false;
+}
+
+/** Footpath (raised concrete, OsmRoadLayer) beside a town main road: it starts this far (m) from the line and is FOOT_W wide. */
+export const FOOT_W = 2.05;
+export function footInner(L: OsmLine): number {
+  return (L.asph ?? L.w / 2) + 0.05;
+}
+/** The line has footpaths: a town main road (c 0). RoadLift keeps the ground at road level under them. */
+export function hasFootpath(L: OsmLine): boolean {
+  return L.town === true && L.c === 0 && !L.sl;
 }

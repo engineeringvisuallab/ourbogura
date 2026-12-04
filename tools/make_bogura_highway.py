@@ -1,7 +1,7 @@
 # Our Bogura: the divided highways (2026-12-04, Roktim). Works on the OSM road tiles made by make_bogura_osm.py:
 #  1. FIXED SECTION: the two carriageways of a divided road are re-drawn about their common centre line at a fixed distance (C m each side), so
 #     the lanes never overlap and the section stays the same all along. Side roads that end on a carriageway move with it.
-#  2. SERVICE LANES: a 5.5 m service lane (slow vehicles, rickshaw, CNG) outside each highway carriageway (SL m from it), not in towns and not on
+#  2. SERVICE LANES: a 5 m service lane (slow vehicles, rickshaw, CNG) outside each highway carriageway (SL m from it), not in towns and not on
 #     the city divided roads; it starts / ends on the carriageway (a short merge) where the divided road starts / ends.
 #  3. BAZAR OVERPASSES: at the important bazars the highway splits: both carriageways go up on a flyover in the middle (ramps, piers) and the
 #     at-grade road moves SHIFT m out to both sides (wider in total), the cross roads meet it at grade under the flyover.
@@ -11,10 +11,21 @@
 import json, glob, os, math, re, sys, collections
 
 IN, OUT, ADMIN = sys.argv[1], sys.argv[2], sys.argv[3]
-C = 4.75          # carriageway centre from the road axis (7.3 m carriageway, 2.2 m median)
+# ROAD OVERPASSES (tools/make_bogura_overpasses.py, Roktim 2026-12-04): the highway goes over on the bridge, its service lanes go on at grade
+# beside it (they are made along those bridges too)
+_ovf = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(ADMIN))), 'bogura', 'roads', 'BoguraOverpassData.ts')
+_ovf = _ovf if os.path.exists(_ovf) else os.path.join(os.path.dirname(os.path.abspath(ADMIN)), 'roads', 'BoguraOverpassData.ts')
+OVERPASSES = json.loads(re.search(r'= (\[.*\]);', open(_ovf).read()).group(1)) if os.path.exists(_ovf) else []
+def at_overpass(x, z):
+    return any(abs((x - cx) * dx + (z - cz) * dz) < h + 6 and abs((x - cx) * dz - (z - cz) * dx) < 30 for cx, cz, dx, dz, h in OVERPASSES)
+print('overpasses', len(OVERPASSES))
+# REAL SECTION (Roktim 2026-12-04, Dhaka - Bogura - Rangpur highway): slope 5 m | service 5 m | 2.5-3 m (or none) | carriageway 10 m |
+# median 1 m | carriageway 10 m | 2.5-3 m | service 5 m | slope 5 m (no slope at the bus stands). The city divided roads keep 7.3 + 2.2 + 7.3.
+C = 5.5           # carriageway centre from the road axis (10 m carriageway, 1 m median)
+C_CITY = 4.75     # city divided roads (7.3 m carriageway, 2.2 m median)
 SL = 10.5         # service lane centre from its carriageway centre: the lane runs ~1 m lower on a berm of the highway embankment (Roktim:
                   # same height only at the bus stands / bazars), a kerb + guardrail on the top edge, a short slope down
-SL_W, SL_W_BAZAR = 5.5, 7.0
+SL_W, SL_W_BAZAR = 5.0, 5.0
 FORK = 380.0      # flyover: at-grade road forks this far (m) from the bazar centre
 SHIFT_FULL = 260.0  # ... and is fully SHIFT m out from here inwards (the ramps start here)
 SHIFT = 9.0
@@ -114,7 +125,8 @@ for i in c0:
         d, px, pz, _ = b
         w = min(max((d - 3) / 4, 0), 1)
         mx, mz = (x + px) / 2, (z + pz) / 2; ux, uz = (x - px) / d, (z - pz) / d
-        disp.append((w * (mx + ux * C - x), w * (mz + uz * C - z)))
+        Cc = C_CITY if lines[i]['name'] in CITY else C
+        disp.append((w * (mx + ux * Cc - x), w * (mz + uz * Cc - z)))
     # short holes (a vertex at a junction that saw no partner): interpolate
     k = 0
     while k < len(disp):
@@ -270,7 +282,7 @@ for i in c0:
     for k, (x, z) in enumerate(P):
         tx, tz = tang(P, k)
         b = partner(g, i, x, z, tx, tz, 3, 32)
-        ok = (b is not None and b[0] >= 8.5 and not l['b'] and l['name'] not in CITY and (not town_at(x, z) or near_bazar(x, z))
+        ok = (b is not None and b[0] >= 8.5 and (not l['b'] or at_overpass(x, z)) and l['name'] not in CITY and (not town_at(x, z) or near_bazar(x, z))
               and (lines[b[3]]['name'] not in CITY))
         if ok: info[(i, k)] = ((x - b[1]) / b[0], (z - b[2]) / b[0])
         else: untw[(math.floor(x / 60), math.floor(z / 60))].append((x, z))

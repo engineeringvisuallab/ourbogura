@@ -14,7 +14,8 @@ import { boguraDem } from './BoguraTerrain';
 import { townAt } from './BoguraAdmin';
 import { AREAS, areaHeight } from './areas/BoguraAreas';
 import { RAIL_LINES } from './BoguraRailData';
-import { OSM_TILE, busStands, loadTile, loadedTile, tileKnown, type OsmLine } from './OsmRoads';
+import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
+import { FOOT_W, OSM_TILE, footInner, hasFootpath, loadTile, loadedTile, tileKnown, type OsmLine } from './OsmRoads';
 
 const SIDE = 0.5; // embankment side slope (drop per metre)
 const RAMP = 0.06; // grade of a smaller road climbing to a bigger one
@@ -48,16 +49,40 @@ function lowness(x: number, z: number): number {
   return s / 8 - boguraDem(x, z);
 }
 
+/** ROAD OVERPASS (Shimabari, Roktim's photo): over a road passing under a highway bridge the highway stands OV_H m above the fields, its
+ *  approaches come down at OV_GRADE; the road below stays at grade (tools/make_bogura_overpasses.py finds the places). */
+const OV_H = 8.5;
+const OV_GRADE = 0.04;
+function overpassRaise(x: number, z: number): number {
+  let best = 0;
+  for (const [cx, cz, dx, dz, half] of BOGURA_OVERPASSES) {
+    const ex = x - cx, ez = z - cz;
+    const u = Math.abs(ex * dx + ez * dz), v = Math.abs(ex * dz - ez * dx);
+    if (v > 60 || u > half + 3 + OV_H / OV_GRADE) continue;
+    best = Math.max(best, OV_H - OV_GRADE * Math.max(0, u - half - 3));
+  }
+  return best;
+}
+
 /** Raise (m) of a line at (x, z): 0 = no embankment. */
 export function roadRaise(L: OsmLine, x: number, z: number): number {
   if (L.bridge) return 0;
+  const ov = L.c === 0 || L.sl ? overpassRaise(x, z) : 0;
+  if (ov > 0) {
+    // the main lanes go up onto the overpass; the service lanes come down beside it to the level of the road below (retaining wall between)
+    if (!L.sl) return Math.max(ov, baseRaise(L, x, z));
+    const t = smooth(0, 1, ov / OV_H);
+    return baseRaise(L, x, z) * (1 - t) + 1.0 * t;
+  }
+  return baseRaise(L, x, z);
+}
+function baseRaise(L: OsmLine, x: number, z: number): number {
   const n = vnoise(x / 600 + 13.1, z / 600 - 7.7);
   if (L.sl) {
-    // SERVICE LANE (Roktim): about 1 m below the highway on a berm of its embankment; at the bus stands / bazars level with the highway
+    // SERVICE LANE (Roktim)
     if (townAt(x, z)) return 0.25 + 0.25 * n;
-    let ds = 1e9;
-    for (const [sx, sz] of busStands()) { const d = Math.hypot(x - sx, z - sz); if (d < ds) ds = d; }
-    return 3 + 4 * n - 1.0 * smooth(150, 350, ds);
+    // Roktim's real section: the service lane is at the carriageway's level (3 m gap between them), the 5 m slope is outside the lane
+    return 3 + 4 * n;
   } // a service lane is on the highway's embankment, at the carriageway's level (same noise = same height)
   let village = VILLAGE.has(L.h) || (L.h < 0 && L.c === 2);
   let r: [number, number] | null = L.h >= 0 ? RAISE[L.h] ?? null : L.c === 0 ? [3, 7] : L.c === 1 ? [1, 3] : null;
@@ -72,12 +97,17 @@ export function roadRaise(L: OsmLine, x: number, z: number): number {
 
 /** Half width (m) of the flat top: carriageway + shoulder. */
 function topHalf(L: OsmLine): number {
+  // a town main road: the footpath lies on the road's level ground (attached like the road itself, not on the old terrain or a slope)
+  if (hasFootpath(L)) return Math.max(L.edge ?? 0, footInner(L) + FOOT_W) + 0.3;
   // a numbered real road: its EVCity ribbon (asphalt + shy + gravel shoulder, bogura/roads/BoguraRoadNet.ts) + 0.3 m
+  if (L.edge) return L.edge + 0.3;
   if (L.real) return L.w / 2 + (L.c === 0 ? 2.3 : L.sl ? 0.9 : L.c === 1 ? 1.4 : 1.0);
   return L.w / 2 + (L.c === 0 ? 1.9 : L.c === 1 ? 1.4 : 1.0); // the drawn shoulders / verges (OsmRoadLayer) + 0.3 m: no ribbon edge over a slope
 }
 /** Half width (m) of what is driven / drawn on: here the road's own surface wins over another road's side slope. */
 function ownHalf(L: OsmLine): number {
+  if (hasFootpath(L)) return Math.max(L.edge ?? 0, footInner(L) + FOOT_W);
+  if (L.edge) return L.edge;
   if (L.real) return L.w / 2 + (L.c === 0 ? 2.0 : L.sl ? 0.6 : L.c === 1 ? 1.0 : 0.5);
   return L.w / 2 + 0.3;
 }
@@ -133,7 +163,7 @@ function topAt(L: OsmLine, x: number, z: number): number {
 // road), blends to the natural ground over the cover band and keeps the embankment (max) beyond.
 const COVER = 3;
 const SC = 16; // grid cell (m)
-const SEGF = 9; // floats per segment: ax az bx bz Va Vb topHalf reach asphaltHalf
+const SEGF = 10; // floats per segment: ax az bx bz Va Vb topHalf reach asphaltHalf side
 interface Surf { segs: Float32Array; grid: Map<number, number[]> }
 const lifts = new Map<string, Surf>();
 const building = new Map<string, Promise<void>>();
@@ -157,7 +187,7 @@ export function roadSurfaceAt(x: number, z: number, out: { s: number; c: number 
     const ex = ax + dx * t - x, ez = az + dz * t - z;
     const d = Math.sqrt(ex * ex + ez * ez);
     if (d > reach) continue;
-    const S = g[o + 4] + (g[o + 5] - g[o + 4]) * t - SIDE * Math.max(0, d - hw);
+    const S = g[o + 4] + (g[o + 5] - g[o + 4]) * t - g[o + 9] * Math.max(0, d - hw);
     if (S > best) best = S;
     if (d <= ha && S > top) top = S; // on a carriageway: that road's own surface, never another road's side slope
     const c = d <= hw ? 1 : d >= hw + COVER ? 0 : 1 - smooth(hw, hw + COVER, d);
@@ -351,15 +381,24 @@ function computeLift(ti: number, tj: number): Surf {
   const grid = new Map<number, number[]>();
   lines.forEach((L, li) => {
     const ids = lineNodes[li];
-    const hw = topHalf(L);
+    const hw0 = topHalf(L);
     for (let k = 0; k + 1 < ids.length; k++) {
       const a = nodes[ids[k]], b = nodes[ids[k + 1]];
       const lift = Math.max(0, a.V - boguraDem(a.x, a.z), b.V - boguraDem(b.x, b.z));
-      const reach = hw + Math.max(lift / SIDE, COVER) + 1;
+      // Roktim's highway section: the embankment slope of a highway / service lane is 5 m wide (steeper than 1:2 where it is high)
+      let side = L.real && (L.c === 0 || L.sl) ? Math.max(SIDE, lift / 5) : SIDE;
+      let hw = hw0;
+      if (L.div && !L.sl) {
+        // a divided carriageway: flat over the 3 m gap up to the service lane (same level), so the lane lies flat (no tilt / rocking);
+        // at an overpass the main lanes stand on a retaining wall above the service lane instead
+        if (overpassRaise((a.x + b.x) / 2, (a.z + b.z) / 2) > 0.3) side = 10;
+        else hw = hw0 + 1.2;
+      }
+      const reach = hw + Math.max(lift / side, COVER) + 1;
       const minx = Math.min(a.x, b.x) - reach, maxx = Math.max(a.x, b.x) + reach, minz = Math.min(a.z, b.z) - reach, maxz = Math.max(a.z, b.z) + reach;
       if (maxx < X0 || minx > X0 + OSM_TILE || maxz < Z0 || minz > Z0 + OSM_TILE) continue;
       const id = segs.length / SEGF;
-      segs.push(a.x, a.z, b.x, b.z, a.V, b.V, hw, reach, ownHalf(L));
+      segs.push(a.x, a.z, b.x, b.z, a.V, b.V, hw, reach, ownHalf(L), side);
       for (let cx = Math.floor(Math.max(minx, X0) / SC); cx <= Math.floor(Math.min(maxx, X0 + OSM_TILE - 0.01) / SC); cx++)
         for (let cz = Math.floor(Math.max(minz, Z0) / SC); cz <= Math.floor(Math.min(maxz, Z0 + OSM_TILE - 0.01) / SC); cz++) {
           const key = (cx + 32768) * 65536 + (cz + 32768);

@@ -12,7 +12,7 @@
 #      same smooth lines; side roads that ended on a carriageway that moved move with it.
 # Output: <osm out>/t_*.json + src/bogura/roads/BoguraRoadData.ts
 # Usage: python3 tools/make_bogura_roads.py <osm-roads in (make_bogura_highway.py output)> <osm-roads out>
-import json, glob, os, math, collections, re, sys
+import bisect, json, glob, os, math, collections, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IN, OUTT = sys.argv[1], sys.argv[2]
@@ -20,8 +20,21 @@ OUT = ROOT + '/src/bogura/roads/BoguraRoadData.ts'
 NUMBERS = ROOT + '/tools/bogura_road_numbers.json'
 EDITS = ROOT + '/tools/bogura_road_edits.json'
 TILE = 5000.0
-C_AXIS = 4.75  # carriageway centre from the axis (make_bogura_highway.py C)
-LANE, MED_HALF, SHY = 3.65, 1.1, 0.5
+# divided roads (make_bogura_highway.py C / C_CITY). HIGHWAY = Roktim's real Dhaka - Bogura - Rangpur section: 10 m carriageway (2 x 3.65 m
+# lanes, 0.5 m inner and 2.2 m outer paved shoulder), 1 m median. CITY divided roads: 7.3 m carriageway, 2.2 m median.
+CITY = ('Sherpur Road', 'Rangpur Road', 'College Road', 'Shantahar Road')
+C_HWY, C_CITY = 5.5, 4.75
+def c_axis(name): return C_CITY if name in CITY else C_HWY
+# [halfWidth, medianHalf, laneW, shyOuter, lanesPerDir], gravel shoulder, tile width of one carriageway
+SEC_HWY = ([10.5, 0.5, 3.65, 2.2, 2], 0.5, 10.0)
+SEC_CITY = ([8.9, 1.1, 3.65, 0.5, 2], 1.0, 7.3)
+# Roktim: the Bogura - Naogaon road is 4 lane (2 x 3.5 m each way, 1 m median, 1 m paved shoulder): one centre line
+NAOGAON = 'Bogra - Naogaon Highway'
+SEC_4LANE = [8.8, 0.5, 3.5, 1.0, 2]
+# Bogura - Naogaon road (Roktim 2026-12-04): 10 m two lane road; 4 lanes + a service lane each side at the thana bus stands
+NAO_NORMAL = [5.0, 0, 5.0, 0, 1]
+NAO_STANDS = {'Dhupchanchia': (-19281.0, -2993.0), 'Santahar': (-39714.0, 4839.0)}
+NAO_ZONE, NAO_TAPER, NAO_SL_OFF = 400.0, 80.0, 8.8 + 3.0 + 2.5
 N5 = re.compile(r'dhaka.*(bogura|bogra|rangpur)|rangpur.*(bogra|bogura)|(bogra|bogura).*rangpur', re.I)
 
 def bogura_town(x, z):
@@ -238,7 +251,7 @@ for ci, ch in enumerate(chains):
         for k in range(a, b + 1):
             if kinds[k][0] == 'div': axis.append(kinds[k][1])
             else:  # a blip without a partner: its own point moved C toward the axis
-                tx, tz = tangent(P, k); axis.append([P[k][0] + tz * side * C_AXIS, P[k][1] - tx * side * C_AXIS])
+                tx, tz = tangent(P, k); ca = c_axis(l0['name']); axis.append([P[k][0] + tz * side * ca, P[k][1] - tx * side * ca])
         partners = collections.Counter(kinds[k][3] for k in ks if kinds[k][3] >= 0)
         pch = partners.most_common(1)[0][0] if partners else -1
         roads.append(dict(base, kind='div', sl=False, pts=axis, fixed=[False] * len(axis), side=side, own_chain=ci, partner_chain=pch, ends=(P[a], P[b])))
@@ -269,7 +282,6 @@ for r in roads:
 
 # ---------------------------------------------------------------- 3. design radius
 HW = [7.3, 7.3, 6.7, 5.5, 4.5, 3.7, 3.5, 3.0, 3.5, 3.7, 3, 1.6, 1.6, 1.6, 1.4, 2.5, 1.6, 4]
-CITY = ('Sherpur Road', 'Rangpur Road', 'College Road', 'Shantahar Road')
 def design(r):
     town = bogura_town(*mid(r['pts']))
     if r['c'] == 0: return (120, 6) if town else (250, 15)
@@ -288,16 +300,17 @@ for r in roads: smooth_road(r)
 
 # carriageways of the divided roads (tile lines) + where their junction vertices moved
 moves = []
-def offset(A, s):
+def offset(A, s, ca):
     out = []
     for k, p in enumerate(A):
-        tx, tz = tangent(A, k); out.append([p[0] - tz * s * C_AXIS, p[1] + tx * s * C_AXIS])
+        tx, tz = tangent(A, k); out.append([p[0] - tz * s * ca, p[1] + tx * s * ca])
     return out
 CWG = collections.defaultdict(list)  # 20 m cells -> (carriageway line, chain it was built for)
 for r in roads:
     if r['kind'] != 'div': continue
     A = r['pts']
-    cw = {1: offset(A, r['side']), -1: offset(A, -r['side'])}  # own carriageway (same direction) / partner (reversed below)
+    ca = c_axis(r['name'])
+    cw = {1: offset(A, r['side'], ca), -1: offset(A, -r['side'], ca)}  # own carriageway (same direction) / partner (reversed below)
     cw[1][0], cw[1][-1] = list(r['ends'][0]), list(r['ends'][1])  # the own carriageway ends exactly where the single stretches go on
     fixedcw = {1: [False] * len(A), -1: [False] * len(A)}
     for p, sgn in r['anchors']:
@@ -377,6 +390,72 @@ for r in roads:
         nsnap += 1
 print('highway stretch ends joined to a carriageway', nsnap)
 for r in roads: r['draw'] = simplify(r['pts'], r['fixed'])
+
+# NAOGAON ROAD BUS STANDS: where the road passes a thana bus stand it is 4 lanes for NAO_ZONE m each way (+ NAO_TAPER m widening) with a
+# service lane on both sides
+def arc(P):
+    c = [0.0]
+    for a, b in zip(P, P[1:]): c.append(c[-1] + math.dist(a, b))
+    return c
+def at_arc(P, c, s):
+    s = min(max(s, 0.0), c[-1])
+    k = max(0, min(len(P) - 2, bisect.bisect_right(c, s) - 1))
+    t = (s - c[k]) / ((c[k + 1] - c[k]) or 1)
+    return [P[k][0] + (P[k + 1][0] - P[k][0]) * t, P[k][1] + (P[k + 1][1] - P[k][1]) * t]
+def cut_arc(P, c, a, b):
+    Q = [at_arc(P, c, a)] + [p[:] for p, s in zip(P, c) if a < s < b] + [at_arc(P, c, b)]
+    return Q
+def stand_on(P):
+    """[(name, arc of the stand)] of the bus stands this line passes (within 150 m)"""
+    c = arc(P); res = []
+    for nm, q in NAO_STANDS.items():
+        best = None
+        for k in range(len(P) - 1):
+            (ax, az), (bx, bz) = P[k], P[k + 1]; dx, dz = bx - ax, bz - az; l2 = dx * dx + dz * dz or 1e-12
+            u = min(1, max(0, ((q[0] - ax) * dx + (q[1] - az) * dz) / l2)); d = math.hypot(ax + dx * u - q[0], az + dz * u - q[1])
+            if best is None or d < best[0]: best = (d, c[k] + u * math.sqrt(l2))
+        if best and best[0] < 150: res.append((nm, best[1]))
+    return res
+def nao_parts(P):
+    """[(points, sec, shoulder, taper (hw0, hw1) or None, (start is a split, end is a split))] of a single Naogaon road line"""
+    c = arc(P); L = c[-1]
+    marks = []  # (arc, half width there)
+    for nm, sc in stand_on(P):
+        marks += [(sc - NAO_ZONE - NAO_TAPER, 5.0), (sc - NAO_ZONE, 8.8), (sc + NAO_ZONE, 8.8), (sc + NAO_ZONE + NAO_TAPER, 5.0)]
+    def hw(s):
+        for (a, ha), (b, hb) in zip(marks, marks[1:]):
+            if a <= s <= b: return ha + (hb - ha) * (s - a) / ((b - a) or 1)
+        return 5.0
+    cuts = sorted(set([0.0, L] + [min(max(m, 0.0), L) for m, _ in marks]))
+    parts = []
+    for a, b in zip(cuts, cuts[1:]):
+        if b - a < 1.0: continue
+        h0, h1 = hw(a + 0.01), hw(b - 0.01)
+        if abs(h0 - h1) > 0.05: sec, sh, tp = [8.8, 0, 8.8, 0, 1], 1.0, (round(h0, 2), round(h1, 2))
+        elif h0 > 7: sec, sh, tp = SEC_4LANE, 0.5, None
+        else: sec, sh, tp = NAO_NORMAL, 1.5, None
+        parts.append((cut_arc(P, c, a, b), sec, sh, tp, (a > 0.5, b < L - 0.5)))
+    return parts
+nsl = 0
+for r in [r for r in roads if r['kind'] == 'one' and r['name'] == NAOGAON]:
+    P = r['draw']; c = arc(P); L = c[-1]
+    for nm, sc in stand_on(P):
+        a0, a1 = max(0.0, sc - NAO_ZONE - NAO_TAPER), min(L, sc + NAO_ZONE + NAO_TAPER)
+        print('Naogaon road bus stand', nm, 'arc', round(sc), 'of', round(L), ' 4 lane', round(a0), '..', round(a1))
+        for side in (1, -1):
+            Q = []
+            s = a0
+            while s <= a1 + 0.01:
+                d = min(s - (sc - NAO_ZONE - NAO_TAPER), (sc + NAO_ZONE + NAO_TAPER) - s)
+                t = min(1.0, max(0.0, d / NAO_TAPER)); t = t * t * (3 - 2 * t)
+                off = 7.5 + (NAO_SL_OFF - 7.5) * t
+                p0, p1 = at_arc(P, c, s - 5), at_arc(P, c, s + 5); tx, tz = p1[0] - p0[0], p1[1] - p0[1]; l = math.hypot(tx, tz) or 1
+                p = at_arc(P, c, s); Q.append([p[0] + tz / l * off * side, p[1] - tx / l * off * side])
+                s += 5.0
+            roads.append({'kind': 'one', 'c': 1, 'h': 8, 'x': 2, 'sl': True, 'w': 5.0, 'm': 0, 'name': None, 'pts': Q, 'draw': Q,
+                          'fixed': [True] + [False] * (len(Q) - 2) + [True], 'chain': -1})
+            nsl += 1
+print('Naogaon road service lanes', nsl)
 print('junction vertices on rebuilt carriageways', len(moves), ' moved > 0.5 m', sum(1 for a, b in moves if math.dist(a, b) > 0.5), ' max', round(max((math.dist(a, b) for a, b in moves), default=0), 2), 'm')
 MG = collections.defaultdict(list)
 for a, b in moves: MG[(math.floor(a[0]), math.floor(a[1]))].append((a, b))
@@ -426,7 +505,7 @@ for no in edits.get('delete', []):
 for no, pts in edits.get('reshape', {}).items():
     if no not in byno: print('EDIT: no road', no); continue
     r = byno[no]; r['pts'] = r['draw'] = [list(p) for p in pts]
-    if r['kind'] == 'div': r['cw'] = [offset(r['pts'], r['side']), offset(r['pts'], -r['side'])[::-1]]
+    if r['kind'] == 'div': ca = c_axis(r['name']); r['cw'] = [offset(r['pts'], r['side'], ca), offset(r['pts'], -r['side'], ca)[::-1]]
 for a in edits.get('add', []):
     cls = a.get('cls', 'town')
     roads.append({'kind': 'one', 'c': 0 if cls == 'hwy' else 1, 'h': {'hwy': 1, 'zila': 3, 'sl': 8, 'town': 5}[cls], 'name': a.get('name'), 'w': a.get('w'),
@@ -445,15 +524,27 @@ def width(r):
     w = r.get('w') or (7 if r['name'] in CITY else HW[r['h']] if 0 <= r['h'] < len(HW) else 5.5)
     if r['c'] in (1, 2) and town and r['h'] in (5, 6, 9): w = min(w, 4.5)
     return w
+SHOULDER = {'hwy': 1.5, 'sl': 0.3, 'zila': 1.0, 'town': 0.5, 'village': 0.4}
+def section(r):
+    """(EVCity section, gravel shoulder) of a road"""
+    if r['kind'] == 'div':
+        sec, sh, _ = SEC_CITY if r['name'] in CITY else SEC_HWY
+        return sec, sh
+    if r['c'] == 0 and r['name'] == NAOGAON: return NAO_NORMAL, 1.5
+    w = width(r)
+    return [round(w / 2, 2), 0, round(w / 2, 2), 0, 1], SHOULDER[cls_of(r)]
 # JUNCTIONS: a smaller road stops at the asphalt edge of the bigger road it meets or crosses (it is cut into pieces there), so no asphalt
 # lies on other asphalt; at a shared end (one road going on as the next) nothing is cut
 RANK = {'hwy': 0, 'sl': 2, 'zila': 3, 'town': 4, 'village': 5}
 items = []
 for r in roads:
     P = [moved(p) for p in r['draw']] if r['kind'] == 'one' else [p[:] for p in r['draw']]
-    if r['kind'] == 'div': sec = [round(MED_HALF + 2 * LANE + SHY, 2), MED_HALF, LANE, SHY, 2]
-    else: w = width(r); sec = [round(w / 2, 2), 0, round(w / 2, 2), 0, 1]
-    items.append({'no': r['no'], 'name': r['name'], 'cls': cls_of(r), 'sec': sec, 'P': P, 'L': seglen(P)})
+    if r['kind'] == 'one' and r['name'] == NAOGAON:
+        for Q, sec, sh, tp, jn in nao_parts(P):
+            items.append({'no': r['no'], 'name': r['name'], 'cls': cls_of(r), 'sec': sec, 'sh': sh, 'P': Q, 'L': seglen(Q), 'tp': tp, 'join': jn})
+        continue
+    sec, sh = section(r)
+    items.append({'no': r['no'], 'name': r['name'], 'cls': cls_of(r), 'sec': sec, 'sh': sh, 'P': P, 'L': seglen(P)})
 items.sort(key=lambda o: (RANK[o['cls']] - (1 if o['sec'][1] > 0 else 0), -o['sec'][0], -o['L']))
 SG = collections.defaultdict(list)
 for oi, o in enumerate(items):
@@ -511,9 +602,15 @@ for oi, o in enumerate(items):
     pieces_ = [Q for Q in pieces_ if len(Q) >= 2 and seglen(Q) >= 3]
     if len(pieces_) != 1 or len(pieces_[0]) != len(P): ncut += 1
     if not pieces_: continue
-    nat = [(math.dist(Q[0], P[0]) < 0.01, math.dist(Q[-1], P[-1]) < 0.01) for Q in pieces_]
-    out.append({'no': o['no'], 'name': o['name'], 'cls': o['cls'], 'sec': o['sec'], 'Q': pieces_, 'nat': nat,
-                'p': [[v for p in Q for v in (round(p[0], 2), round(p[1], 2))] for Q in pieces_]})
+    j0, j1 = o.get('join', (False, False))  # a split of the Naogaon road: not a road end
+    nat = [(math.dist(Q[0], P[0]) < 0.01 and not j0, math.dist(Q[-1], P[-1]) < 0.01 and not j1) for Q in pieces_]
+    row = {'no': o['no'], 'name': o['name'], 'cls': o['cls'], 'sec': o['sec'], 'sh': o['sh'], 'Q': pieces_, 'nat': nat,
+           'p': [[v for p in Q for v in (round(p[0], 2), round(p[1], 2))] for Q in pieces_]}
+    if o.get('tp'):
+        # a widening: the half width from tp[0] at the first point to tp[1] at the last (one piece only: it is never cut)
+        row['tp'] = list(o['tp']) if len(pieces_) == 1 and len(pieces_[0]) == len(P) else None
+        if row['tp'] is None: del row['tp']; row['sec'] = [min(o['tp'])] + o['sec'][1:]
+    out.append(row)
 out.sort(key=lambda o: o['no'])
 print('roads cut at the edge of a bigger road', ncut)
 
@@ -590,7 +687,7 @@ with open(OUT, 'w') as fo:
     fo.write('// GENERATED by tools/make_bogura_roads.py from the OSM road tiles: do not edit by hand (corrections: tools/bogura_road_edits.json, then run the tool).\n')
     fo.write('// Our Bogura REAL ROADS (every OSM road): no = road number, cls = hwy / sl (service lane) / zila (also upazila) / town / village, sec = [halfWidth, medianHalf, laneW, shyOuter, lanesPerDir] (m),\n')
     fo.write('// p = the drawn pieces (centre lines x0, z0, x1, z1 ..., smoothed to the design radius of the class): the road stops at the asphalt edge of every bigger road it meets or crosses.\n')
-    fo.write("export interface BoguraRoad { no: string; name: string | null; cls: 'hwy' | 'sl' | 'zila' | 'town' | 'village'; sec: [number, number, number, number, number]; p: number[][] }\n")
+    fo.write("export interface BoguraRoad { no: string; name: string | null; cls: 'hwy' | 'sl' | 'zila' | 'town' | 'village'; sec: [number, number, number, number, number]; sh: number; p: number[][]; /** a widening: half width at the first point, at the last */ tp?: [number, number] }\n")
     # one JSON string (an array literal of 12 000 roads is too much for the TypeScript checker)
     fo.write('export const BOGURA_ROADS: BoguraRoad[] = JSON.parse(' + json.dumps('[\n' + ',\n'.join(json.dumps(o, separators=(',', ':'), ensure_ascii=False) for o in out) + '\n]', ensure_ascii=False) + ');\n')
     fo.write('// junction pads where road ends meet with no through road: centre, asphalt outline o, gravel outline g (x, z pairs, counter-clockwise), arms n\n')
@@ -614,9 +711,20 @@ for r in roads:
     if r.get('w'): rec['w'] = r['w']
     if r.get('x'): rec['x'] = r['x']
     # the width of the EVCity ribbon (so the ground, the trees and the old layer's props agree with it); a carriageway: 7.3 m
-    rec['w'] = 7.3 if r['kind'] == 'div' else width(r)
+    # k = the outer edge of the drawn ribbon (asphalt + gravel) from this line: RoadLift keeps the ground flat that far (+ a little)
+    sec, sh = section(r)
+    if r['kind'] == 'div':
+        rec['w'] = (SEC_CITY if r['name'] in CITY else SEC_HWY)[2]; rec['k'] = round(sec[0] + sh - c_axis(r['name']), 2)
+        rec['a'] = round(sec[0] - c_axis(r['name']), 2)  # the asphalt edge from this line (footpaths start there)
+        rec['dv'] = 1  # a carriageway of a divided road (RoadLift: flat over the gap to the service lane)
+    else:
+        rec['w'] = round(2 * sec[0], 2); rec['k'] = round(sec[0] + sh, 2); rec['a'] = sec[0]
     if r['kind'] == 'div':
         for L in r['cw']: newlines.append((rec, r['name'], L))
+    elif r['name'] == NAOGAON:
+        for Q, sec, sh, tp, _ in nao_parts([moved(p) for p in r['draw']]):
+            rec2 = dict(rec); rec2['w'] = round(2 * sec[0], 2); rec2['k'] = round(sec[0] + sh, 2); rec2['a'] = round(max(tp) if tp else sec[0], 2)
+            newlines.append((rec2, r['name'], Q))
     else: newlines.append((rec, r['name'], [moved(p) for p in r['draw']]))
 conv = set(i for ch in chains for i in ch)
 tiles = {}

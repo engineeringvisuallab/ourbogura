@@ -22,7 +22,7 @@ import { StationStops } from './StationStops';
 import type { RaceCourse } from '../race/RaceCourse';
 import type { TrafficSignals } from './TrafficSignals';
 import { J1_ROAD_START } from './J1Link';
-import { oneway, randomRoadSpot } from '../bogura/OsmRoads';
+import { oneway, randomRoadSpot, type OsmLine } from '../bogura/OsmRoads';
 import { boguraInside } from '../bogura/BoguraTerrain';
 import { OsmRoute } from '../bogura/OsmRoute';
 
@@ -49,6 +49,15 @@ export interface TrafficDeps {
 const isHeavy = (spec: VehicleSpec): boolean => spec.look.kind === 'truck' || spec.look.kind === 'bus' || spec.id === 'tanker' || (spec.cruiseMax !== undefined && spec.cruiseMax < 20);
 /** Too slow for a freeway (cycle rickshaw, CNG auto): never spawns on one and never turns onto one. */
 const isSlow = (spec: VehicleSpec): boolean => spec.cruiseMax !== undefined && spec.cruiseMax <= 14;
+/** OUR BOGURA: may this vehicle drive on this OSM line? No rickshaw / CNG on a highway carriageway outside town; buses keep to the highways
+ *  and the town main roads (not the service lanes or the small roads). */
+function osmAllowed(spec: VehicleSpec, L: OsmLine): boolean {
+  const kd = spec.look.kind;
+  const highway = L.c === 0 && !L.sl;
+  if ((kd === 'rickshaw' || kd === 'auto') && highway && !L.town) return false;
+  if (kd === 'bus' && !highway) return false;
+  return true;
+}
 
 const tmpPt: RoadPoint = { x: 0, z: 0, y: 0, hx: 0, hz: 0 };
 const V3 = new THREE.Vector3();
@@ -165,12 +174,12 @@ export class TrafficManager {
       }
       if (crowded) continue;
       const kind: RoadKind = spot.L.c === 0 ? 'arterial' : spot.L.c === 1 ? 'collector' : 'local';
-      const spec = this.pickSpec(kind, spot.x, spot.z);
+      const spec = this.pickSpecOsm(spot.L, kind, spot.x, spot.z);
       if (!spec) continue;
       if (spot.L.w < 4.5 && spec.look.kind === 'bus') continue;
       const ow = oneway(spot.L);
       const dir: 1 | -1 = ow !== 0 ? (ow as 1 | -1) : Math.random() < 0.5 ? 1 : -1;
-      const route = new OsmRoute(spot.L, spot.v, spot.t, dir, 0.7 + Math.random() * 0.28, ground, (L) => L.c !== 3 && !L.bridge && !(L.w < 4.5 && spec.look.kind === 'bus'));
+      const route = new OsmRoute(spot.L, spot.v, spot.t, dir, 0.7 + Math.random() * 0.28, ground, (L) => L.c !== 3 && !L.bridge && !(L.w < 4.5 && spec.look.kind === 'bus') && osmAllowed(spec, L));
       route.start();
       route.fill(0, 12);
       if (route.pts.length < 2) continue;
@@ -420,6 +429,25 @@ export class TrafficManager {
     return true;
   }
 
+  /**
+   * OUR BOGURA traffic mix by road (Roktim 2026-12-04): buses on the highways (a few in town), no rickshaw / CNG on a highway carriageway,
+   * the service lanes are for rickshaws and CNGs (a car / jeep only now and then), few cars / jeeps on the village and other small roads.
+   */
+  private pickSpecOsm(L: OsmLine, road: RoadKind, x: number, z: number): VehicleSpec | null {
+    for (let k = 0; k < 6; k++) {
+      const spec = this.pickSpec(road, x, z);
+      if (!spec) return null;
+      if (!osmAllowed(spec, L)) continue;
+      const kd = spec.look.kind;
+      const slowOne = kd === 'rickshaw' || kd === 'auto';
+      if (kd === 'bus' && L.town && Math.random() > 0.25) continue;
+      if (L.sl && !slowOne && Math.random() > 0.08) continue;
+      if (!L.sl && L.c !== 0 && !L.town && !slowOne && kd !== 'truck' && kd !== 'bus' && Math.random() > 0.3) continue;
+      return spec;
+    }
+    return null;
+  }
+
   /** A vehicle that may use this kind of road in this kind of zone, by weight (null = nothing suits this place). */
   private pickSpec(road: RoadKind, x: number, z: number): VehicleSpec | null {
     const zone = getWorldZoneAt(x, z).kind;
@@ -463,5 +491,5 @@ export class TrafficManager {
 
 const RICKSHAW_COLOURS = [0x2e6fbd, 0xc8402e, 0x2f9e5b, 0xe0a82a, 0x8a3fa8, 0x1c9fb0];
 const BUS_COLOURS = [0xd23a2c, 0x2f7d5b, 0x2d4f8a, 0xe0a82a];
-const AUTO_COLOURS = [0x2f9e5b, 0xe0c02a, 0x2e8ac8, 0xd9d9d4];
+const AUTO_COLOURS = [0x2f9e5b, 0x2a8f50, 0x35a964, 0x2b9656]; // Bogura CNG: green body, black hood (Roktim's photo)
 const BODY_COLOURS = [0xf2f2f0, 0xb8302a, 0x2d4f8a, 0x3a3f46, 0xd9b53a, 0x2f7d5b, 0x8a8f96, 0x1d1d20];
