@@ -1,0 +1,42 @@
+# HANDOFF: OUR BOGURA REAL ROADS (2026-12-04)
+
+Language: English. Update this file when a road rule changes. Roktim writes in Banglish; his own words are quoted.
+
+## Pipeline (run in this order)
+1. `python3 tools/make_bogura_highway.py <osm-orig> <osm-new> src/bogura/BoguraAdminData.ts`: highway carriageways, service lanes, bazar flyovers.
+   Reads `src/bogura/roads/BoguraOverpassData.ts` (service lanes are also made along overpass bridges).
+2. `python3 tools/make_bogura_roads.py <osm-new> <tiles out>`: numbered real roads -> `src/bogura/roads/BoguraRoadData.ts` + tiles.
+   Corrections by road number: `tools/bogura_road_edits.json` (delete / reshape / add). Numbers are kept in `tools/bogura_road_numbers.json`.
+3. `python3 tools/make_bogura_overpasses.py <tiles out>` -> `src/bogura/roads/BoguraOverpassData.ts`.
+4. Copy the tiles to `public/data/osm-roads/`, `npx tsc --noEmit`, look in the game (key 3 = road numbers).
+
+## Road sections (Roktim's real data)
+- Dhaka - Bogura - Rangpur highway (N5), from the outside in: slope up to 5 m ("kom o hote pare") | service lane 5 m | gap 3 m (2.5 - 3,
+  sometimes none) | carriageway 10 m | median 1 m (varies) | carriageway 10 m | gap | service lane | slope.
+  The service lane is at the SAME level as the carriageway; the slope is outside the service lane. No slope at bus stands (town level).
+- Bogura - Naogaon road: 10 m. At the thana bus stands (Dhupchanchia, Santahar) 4 lanes + a service lane each side, 80 m widening tapers.
+- Town main roads: footpath (2 m, kerb 18 cm) from the real asphalt edge; the ground under it is the road's own level.
+
+## OVERPASS DESIGN STANDARD (Roktim 2026-12-04, Shimabari photos) - USE FOR EVERY OVERPASS, NOW AND IN FUTURE
+"sob over pass e amon design hobe future a"
+- The MAIN LANES go up and over the cross road on a bridge (deck slab, parapets, pier rows clear of the road below, abutment walls).
+- The approaches are NOT earth slopes: both sides are vertical RHD reinforced earth WALLS (concrete panels) with a low parapet on top
+  ("shimabari over pass alada akta structure").
+- The SERVICE LANES stay ON THE GROUND ("service lane to groundei"): they run beside the wall at the foot, pass beside the bridge and meet
+  the cross road at grade. Before the overpass the main lane and service lane are side by side; the main lane rises, the service lane does not
+  ("main lane upore diye jai r service ta pase diye").
+- The cross road under the bridge stays at grade.
+- Code: `RoadLift.overpassRaise` (main lanes OV_H 8.5 m, approach grade 4 %; service lanes blend down to 0.3 m),
+  `OsmRoadLayer.overpass` (bridge structure), `OsmRoadLayer.approachWalls` (walls, parapet, slab strip at road level).
+- Places: found automatically (a highway bridge 15 - 75 m long with a road crossing under it or two road ends meeting under it). 6 now:
+  Shimabari (13400, 31917) + 5 others to be checked in the game.
+
+## Traffic (Roktim 2026-12-04)
+- CNG: green body, black hood. Buses only on highways (few in town). No rickshaw / CNG on a highway carriageway outside town.
+- Service lanes: rickshaw and CNG; car / jeep very rare. Village and other small roads: few cars / jeeps.
+- Code: `TrafficManager.pickSpecOsm`, `osmAllowed`.
+
+## Open
+- Shimabari west service lane: a piece made from an old village road still bends in plan near the wall (check in the game).
+- The 5 other overpasses are not checked by eye yet.
+- Six city mors (Satmatha, Matidali ...) wait for Roktim's images. Engineering sites not wanted; mall / library / thana parked.

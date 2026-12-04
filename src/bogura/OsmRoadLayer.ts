@@ -6,7 +6,7 @@ import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CITY_ROADS } from './BoguraAdmin';
 import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
 import { FLY, FOOT_W, OSM_TILE, crossingNear, flyBeside, flyLift, footInner, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
-import { ensureRoadLift } from './RoadLift';
+import { ensureRoadLift, overpassRaise } from './RoadLift';
 
 /**
  * OUR BOGURA light road layer (main thread): the OSM roads of the district as flat ribbons draped on the ground, one merged mesh per 5 km tile,
@@ -55,6 +55,7 @@ const CONCRETE = col(0xaaa79f);
 const PARAPET = col(0xcfccc3);
 const PIER = col(0x9e9b93);
 const RE_WALL = col(0xb8b2a4);
+const SLAB = col(0x9c9a94); // overpass approach: concrete strip between the asphalt and the wall
 const EARTH = col(0x8a7558);
 
 function noiseTexture(): THREE.CanvasTexture {
@@ -498,7 +499,55 @@ export class OsmRoadLayer {
       }
     }
     this.surface(b, L, pts, bb, pr);
+    if (L.real && L.c === 0 && !L.sl && !L.bridge) this.approachWalls(L, pts, pr);
     if (L.bridge && L.c === 0 && n >= 2 && isOverpass(pts[0], pts[2], pts[(n - 1) * 3], pts[(n - 1) * 3 + 2])) this.overpass(L, pts, hw, pr);
+  }
+
+  /** ROAD OVERPASS APPROACH (Roktim's Shimabari photo): the raised main lanes stand between vertical RHD reinforced earth walls (concrete
+   *  panels) with a low parapet on top; the service lane runs on the ground at the foot of the wall. */
+  private approachWalls(L: OsmLine, pts: number[], pr: Props): void {
+    const n = pts.length / 3;
+    // RoadLift ends the raised top 0.3 m outside the asphalt with a near vertical drop; the terrain lattice smears that drop over about one
+    // cell, so the wall stands 2.6 m out (hides it) and a concrete slab at road level covers the strip between the asphalt and the wall
+    const a0 = L.asph ?? L.w / 2;
+    const d = a0 + 2.6;
+    for (let k = 0; k + 1 < n; k++) {
+      const ax0 = pts[k * 3], az0 = pts[k * 3 + 2], bx0 = pts[k * 3 + 3], bz0 = pts[k * 3 + 5];
+      if (overpassRaise(ax0, az0) < 0.3 && overpassRaise(bx0, bz0) < 0.3) continue;
+      const len = Math.hypot(bx0 - ax0, bz0 - az0) || 1, tx = (bx0 - ax0) / len, tz = (bz0 - az0) / len, nx = -tz, nz = tx;
+      const m = Math.max(1, Math.ceil(len / 3));
+      for (let s = 0; s < m; s++) {
+        const ax = ax0 + ((bx0 - ax0) * s) / m, az = az0 + ((bz0 - az0) * s) / m, bx = ax0 + ((bx0 - ax0) * (s + 1)) / m, bz = az0 + ((bz0 - az0) * (s + 1)) / m;
+        for (const sd of [1, -1]) {
+          const ox = nx * sd, oz = nz * sd;
+          const wa = [ax + ox * d, az + oz * d], wb = [bx + ox * d, bz + oz * d];
+          const ta = this.ground(ax + ox * a0, az + oz * a0), tb = this.ground(bx + ox * a0, bz + oz * a0);
+          const fa = this.ground(ax + ox * (d + 2), az + oz * (d + 2)) - 0.3, fb = this.ground(bx + ox * (d + 2), bz + oz * (d + 2)) - 0.3;
+          if (ta - fa < 1.0 && tb - fb < 1.0) continue; // the median side (both carriageways up) / the foot of the ramp
+          const pa = ta + 0.8, pb = tb + 0.8;
+          const face = (y0a: number, y0b: number, y1a: number, y1b: number, off: number, c: THREE.Color): void => {
+            const A = [wa[0] + ox * off, y0a, wa[1] + oz * off], B = [wb[0] + ox * off, y0b, wb[1] + oz * off];
+            const C = [wb[0] + ox * off, y1b, wb[1] + oz * off], D = [wa[0] + ox * off, y1a, wa[1] + oz * off];
+            pr.st.quad1(A, B, C, D, c);
+            pr.st.quad1(D, C, B, A, c);
+          };
+          face(fa, fb, pa, pb, 0, RE_WALL); // the panel wall + parapet, outer face
+          face(ta, tb, pa, pb, -0.25, PARAPET); // the parapet's inner face
+          const T0 = [wa[0], pa, wa[1]], T1 = [wb[0], pb, wb[1]], T2 = [wb[0] - ox * 0.25, pb, wb[1] - oz * 0.25], T3 = [wa[0] - ox * 0.25, pa, wa[1] - oz * 0.25];
+          pr.st.quad1(T0, T1, T2, T3, PARAPET);
+          pr.st.quad1(T3, T2, T1, T0, PARAPET);
+          pr.walls.push([wa[0] - ox * 0.12, wa[1] - oz * 0.12, wb[0] - ox * 0.12, wb[1] - oz * 0.12, Math.min(fa, fb), Math.max(pa, pb) - Math.min(fa, fb)]);
+          // the strip between the asphalt edge and the wall: a concrete slab at road level (drawn + driven on)
+          const S0 = [ax + ox * (a0 + 0.2), ta + 0.02, az + oz * (a0 + 0.2)], S1 = [bx + ox * (a0 + 0.2), tb + 0.02, bz + oz * (a0 + 0.2)];
+          const S2 = [wb[0] - ox * 0.25, tb + 0.02, wb[1] - oz * 0.25], S3 = [wa[0] - ox * 0.25, ta + 0.02, wa[1] - oz * 0.25];
+          pr.st.quad1(S0, S1, S2, S3, SLAB);
+          pr.st.quad1(S3, S2, S1, S0, SLAB);
+          const v0 = pr.deck.length / 3;
+          pr.deck.push(...S0, ...S1, ...S3, ...S2);
+          pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+        }
+      }
+    }
   }
 
   /** ROAD OVERPASS (Shimabari): the highway bridge over a road: deck slab, parapets, piers clear of the road below, abutment walls. */

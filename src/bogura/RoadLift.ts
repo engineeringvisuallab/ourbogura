@@ -53,7 +53,7 @@ function lowness(x: number, z: number): number {
  *  approaches come down at OV_GRADE; the road below stays at grade (tools/make_bogura_overpasses.py finds the places). */
 const OV_H = 8.5;
 const OV_GRADE = 0.04;
-function overpassRaise(x: number, z: number): number {
+export function overpassRaise(x: number, z: number): number {
   let best = 0;
   for (const [cx, cz, dx, dz, half] of BOGURA_OVERPASSES) {
     const ex = x - cx, ez = z - cz;
@@ -72,7 +72,7 @@ export function roadRaise(L: OsmLine, x: number, z: number): number {
     // the main lanes go up onto the overpass; the service lanes come down beside it to the level of the road below (retaining wall between)
     if (!L.sl) return Math.max(ov, baseRaise(L, x, z));
     const t = smooth(0, 1, ov / OV_H);
-    return baseRaise(L, x, z) * (1 - t) + 1.0 * t;
+    return baseRaise(L, x, z) * (1 - t) + 0.3 * t; // on the ground (Roktim's Shimabari photo)
   }
   return baseRaise(L, x, z);
 }
@@ -391,7 +391,7 @@ function computeLift(ti: number, tj: number): Surf {
       if (L.div && !L.sl) {
         // a divided carriageway: flat over the 3 m gap up to the service lane (same level), so the lane lies flat (no tilt / rocking);
         // at an overpass the main lanes stand on a retaining wall above the service lane instead
-        if (overpassRaise((a.x + b.x) / 2, (a.z + b.z) / 2) > 0.3) side = 10;
+        if (overpassRaise((a.x + b.x) / 2, (a.z + b.z) / 2) > 0.3) { side = 10; hw = Math.min(hw0, (L.asph ?? hw0) + 0.3); }
         else hw = hw0 + 1.2;
       }
       const reach = hw + Math.max(lift / side, COVER) + 1;
