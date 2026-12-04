@@ -1,6 +1,7 @@
 import { CentralParkLayer } from '../park/CentralParkLayer';
 import { AreaLayer } from '../bogura/areas/AreaLayer';
 import { LandLayer } from '../bogura/land/LandLayer';
+import { ensureRoadLift } from '../bogura/RoadLift';
 import { OsmRoadLayer } from '../bogura/OsmRoadLayer';
 import { CoordHud } from '../ui/CoordHud';
 import { RailTrackLayer } from '../bogura/RailTrackLayer';
@@ -1384,6 +1385,7 @@ export class Engine {
       this.bogRoads!.update(bx, bz);
       this.bogRail!.update(bx, bz);
       this.bogLand?.update(bx, bz);
+      void ensureRoadLift(bx - 600, bz - 600, bx + 600, bz + 600); // raised roads near the player: heightAt (AI cars, people, props) sees the embankments
     }
     this.hkGarden.update(this.camera.position.x + this.world.origin.origin.x, this.camera.position.z + this.world.origin.origin.z);
     const board = this.trainBoard.update(px, pz);

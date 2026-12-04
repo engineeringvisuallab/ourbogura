@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
 import { LAND_HOUSES, landPatches, type LandHouse, type LandPatch } from './Land';
+import { ensureRoadLift, roadLiftAt } from '../RoadLift';
 
 /**
  * OUR BOGURA real land (main thread): what the satellite screenshot showed, drawn over the terrain of each land patch (tools/make_bogura_land.py).
@@ -155,11 +156,19 @@ export class LandLayer {
   ) {
     this.group.name = 'bogura-land';
     root.add(this.group);
-    for (const p of landPatches()) {
-      this.boxes.push({ x0: p.x0, z0: p.z0, x1: p.x0 + p.nx * p.cell, z1: p.z0 + p.nz * p.cell });
-      this.buildGround(p);
-    }
-    if (LAND_HOUSES.length) this.buildHouses();
+    for (const p of landPatches()) this.boxes.push({ x0: p.x0, z0: p.z0, x1: p.x0 + p.nx * p.cell, z1: p.z0 + p.nz * p.cell });
+  }
+
+  private built = false;
+  private building = false;
+  /** Built the first time the camera comes near: the ground there must include the raised roads (RoadLift rasters) first. */
+  private build(): void {
+    this.building = true;
+    void Promise.all(this.boxes.map((b) => ensureRoadLift(b.x0 - 50, b.z0 - 50, b.x1 + 50, b.z1 + 50))).then(() => {
+      for (const p of landPatches()) this.buildGround(p);
+      if (LAND_HOUSES.length) this.buildHouses();
+      this.built = true;
+    });
   }
 
   private buildGround(P: LandPatch): void {
@@ -174,7 +183,9 @@ export class LandLayer {
       const k = j * nx + i;
       pos[k * 3] = x; pos[k * 3 + 1] = this.ground(x, z) + LIFT; pos[k * 3 + 2] = z;
       const e = Math.min(lx, lz, W - lx, D - lz);
-      fade[k] = Math.min(1, e / RIM);
+      // the road embankments keep the terrain's own bank texture (the overlay would also z-fight on their steep sides)
+      const rl = roadLiftAt(x, z);
+      fade[k] = Math.min(1, e / RIM) * (rl > 0.15 ? 0 : 1);
       uv[k * 2] = lx; uv[k * 2 + 1] = lz;
     }
     const idx: number[] = [];
@@ -328,6 +339,7 @@ export class LandLayer {
       if (Math.hypot(dx, dz) < SHOW) near = true;
     }
     this.group.visible = near;
+    if (near && !this.built && !this.building) this.build();
   }
 
   dispose(): void {

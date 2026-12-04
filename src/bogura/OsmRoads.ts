@@ -27,7 +27,7 @@ export interface OsmLine {
   name: string | null;
   /** x0, z0, x1, z1 ... absolute game metres */
   p: Float64Array;
-  /** surface of a hand-made local road (tools/make_bogura_land.py): 'bfs' = brick flat soling; undefined = OSM asphalt / earth */
+  /** surface of a hand-made local road (tools/make_bogura_land.py): bfs / hbb (brick), asphalt, rcc (concrete), earth; undefined = an OSM road */
   surf?: string;
   /** traffic direction: 0 two-way, 1 only along p, -1 only against p (a carriageway of a divided road; worked out by `oneway`) */
   dir?: number;
@@ -68,6 +68,8 @@ function cellKey(ix: number, iz: number): number { return (ix + 32768) * 65536 +
  * put into that road at the foot point. Then the junction finder (shared vertices) links them, so the AI can drive in and out.
  */
 const JOIN_R = 9;
+/** class word of a local road -> [class, highway index] of the OSM tables */
+const LOCAL_CLASS: Record<string, [number, number]> = { highway: [0, 1], primary: [0, 2], secondary: [1, 3], tertiary: [1, 4], village: [2, -1] };
 function joinLocalRoads(all: OsmLine[]): void {
   for (const L of all) {
     if (!L.surf) continue;
@@ -212,7 +214,8 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
   for (const R of LOCAL_ROADS) {
     const m = (R.p.length >> 2) << 1;
     if (Math.floor(R.p[m] / OSM_TILE) !== i || Math.floor(R.p[m + 1] / OSM_TILE) !== j) continue;
-    all.push({ c: 2, h: -1, w: R.w, bridge: false, name: null, p: Float64Array.from(R.p), surf: R.surf });
+    const [c, h] = LOCAL_CLASS[R.cls ?? 'village'] ?? [2, -1];
+    all.push({ c, h, w: R.w, bridge: false, name: null, p: Float64Array.from(R.p), surf: R.surf });
   }
   const cutEnds = dropDuplicates(all);
   joinLocalRoads(all);
@@ -293,6 +296,12 @@ export async function ensureRoads(x0: number, z0: number, x1: number, z1: number
 }
 
 export function loadedTile(i: number, j: number): OsmTile | null { return tiles.get(`${i}_${j}`) ?? null; }
+
+/** The tile is loaded, or known to have no roads (not in the index). */
+export function tileKnown(i: number, j: number): boolean {
+  const k = `${i}_${j}`;
+  return tiles.has(k) || (tileSet !== null && !tileSet.has(k));
+}
 
 /** Distance (m) from (x, z) to the edge of the nearest loaded road (negative = on it), up to `max` (returns max when none is nearer). */
 export function roadEdgeDistance(x: number, z: number, max = 6): number {

@@ -1,5 +1,9 @@
 import type { RoutePt } from '../traffic/Route';
 import { oneway, vertsNear, type OsmLine } from './OsmRoads';
+import { boguraInside } from './BoguraTerrain';
+
+/** The district wall: a car never drives on towards a point closer than this to the boundary (it ends its trip there and goes away). */
+const BORDER = 60;
 
 /**
  * OUR BOGURA AI route on the OSM road lines: the same job as traffic/RouteBuilder (a path of points in front of the car, built a few metres at a
@@ -106,6 +110,7 @@ export class OsmRoute {
       const n = L.p.length / 2;
       const nv = v + d;
       if (nv < 0 || nv >= n) return;
+      if (boguraInside(L.p[nv * 2], L.p[nv * 2 + 1]) < BORDER) return; // 2026-12-04: no driving into the district wall (cars piled up there)
       const ow = oneway(L);
       if (ow !== 0 && ow !== d) return;
       const ox = L.p[nv * 2] - L.p[v * 2], oz = L.p[nv * 2 + 1] - L.p[v * 2 + 1];

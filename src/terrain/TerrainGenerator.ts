@@ -30,6 +30,7 @@ import { RiverReconnect } from './RiverReconnect';
 import { CENTRE_ROADS } from '../roads/debug/RoadCentreData';
 import { boguraDem, boguraRiver } from '../bogura/BoguraTerrain';
 import { areaPad } from '../bogura/areas/BoguraAreas';
+import { roadLiftAt } from '../bogura/RoadLift';
 import { HOUSING_STREETS } from '../roads/debug/HousingStreetData';
 
 const smoothstep = (a: number, b: number, x: number): number => {
@@ -288,7 +289,13 @@ export class TerrainGenerator {
    */
   sample(x: number, z: number, out: TerrainSample): void {
     this.sampleGround(x, z, out);
-    if (Config.bogura.enabled) { out.h = areaPad(x, z, out.h); this.roads.apply(x, z, out); return; } // OUR BOGURA: real ground + rivers + the real-area pads (no EVCity pads)
+    if (Config.bogura.enabled) {
+      out.h = areaPad(x, z, out.h);
+      const lift = roadLiftAt(x, z); // raised roads: the embankment above the natural ground (RoadLift.ts)
+      if (lift > 0) out.h = Math.max(out.h, this.baseHeightAt(x, z) + lift);
+      this.roads.apply(x, z, out);
+      return;
+    } // OUR BOGURA: real ground + rivers + the real-area pads (no EVCity pads)
     this.residentialFlat.apply(x, z, out); // FLAT RESIDENTIAL STEP 2: before the road earthworks, so the embankments grade to the flat ground
     if (this.padsReady && this.farmPads.near(x, z)) out.h = this.farmPads.height(x, z, out.h); // agriculture areas: fully flat, also before the road earthworks
     this.roads.apply(x, z, out);

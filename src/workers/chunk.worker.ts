@@ -6,6 +6,7 @@ import { GrassPlacer } from '../vegetation/GrassPlacement';
 import { RockPlacer } from '../vegetation/RockPlacement';
 import { TreePlacer } from '../vegetation/TreePlacement';
 import { ensureRoads, setOsmBase } from '../bogura/OsmRoads';
+import { ensureRoadLift } from '../bogura/RoadLift';
 import { chunkOriginX, chunkOriginZ } from '../world/WorldGrid';
 import type { ChunkRequest, ChunkResult, GrassRequest, GrassResult, WorldDensity } from './messages';
 
@@ -57,6 +58,7 @@ async function bogRoads(x0: number, z0: number, x1: number, z1: number, url: str
   if (!Config.bogura.enabled || !url) return;
   setOsmBase(url);
   await ensureRoads(x0, z0, x1, z1);
+  await ensureRoadLift(x0, z0, x1, z1); // the raised roads change the ground: their rasters before any height is sampled
 }
 
 ctx.onmessage = async (e: MessageEvent<ChunkRequest | GrassRequest>) => {
@@ -76,13 +78,14 @@ ctx.onmessage = async (e: MessageEvent<ChunkRequest | GrassRequest>) => {
 
   const gen = ensureGenerator(req.seed, req.j300 === true);
   applyDensity(req.dens);
+  const withPlants = req.lod <= maxLod;
+  {
+    // OUR BOGURA: road tiles + raised-road rasters first (the ground of every LOD depends on them; plants keep off the roads)
+    const ox = chunkOriginX(req.cx), oz = chunkOriginZ(req.cz), S = Config.world.chunkSize;
+    await bogRoads(ox - 8, oz - 8, ox + S + 8, oz + S + 8, req.osm);
+  }
   const m = buildChunkMeshData(gen, req.cx, req.cz, req.vertsPerSide, req.skirtDepth, req.lod);
 
-  const withPlants = req.lod <= maxLod;
-  if (withPlants) {
-    const ox = chunkOriginX(req.cx), oz = chunkOriginZ(req.cz), S = Config.world.chunkSize;
-    await bogRoads(ox, oz, ox + S, oz + S, req.osm);
-  }
   const trees = withPlants ? treePlacer!.place(req.cx, req.cz, req.lod) : null;
   const rocks = withPlants ? rockPlacer!.place(req.cx, req.cz) : null;
 

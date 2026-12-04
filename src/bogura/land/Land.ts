@@ -10,7 +10,8 @@ export const Land = { None: 0, Tree: 1, Field: 2, Mustard: 3, Pond: 4, Built: 5,
 
 export interface LandPatch { id: string; x0: number; z0: number; cell: number; nx: number; nz: number; cls: Uint8Array }
 export interface LandHouse { x: number; z: number; L: number; D: number; yaw: number; kind: number; c: number; s: number }
-export interface LocalRoad { w: number; surf: string; p: number[] }
+/** A road drawn by hand (KML): width (m), surface (bfs, hbb, asphalt, rcc, earth), class (highway, primary, secondary, tertiary, village). */
+export interface LocalRoad { w: number; surf: string; cls?: string; p: number[] }
 
 function decode(rle: string, n: number): Uint8Array {
   const out = new Uint8Array(n);

@@ -10,13 +10,15 @@ export { AREAS };
 export type { AreaSpec };
 
 const BLEND = 70;
+/** A real area (junction) stands this much above the natural ground, like the raised highways meeting there (RoadLift.ts). */
+const AREA_LIFT = 3.5;
 const H = new Map<string, number>();
 
 /** Pad height (m) of an area: the real ground at its centre. */
 export function areaHeight(a: AreaSpec): number {
   let h = H.get(a.id);
   if (h === undefined) {
-    h = boguraDem(a.cx, a.cz);
+    h = boguraDem(a.cx, a.cz) + AREA_LIFT; // the junction sits up on the raised main roads
     H.set(a.id, h);
   }
   return h;

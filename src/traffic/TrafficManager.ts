@@ -23,6 +23,7 @@ import type { RaceCourse } from '../race/RaceCourse';
 import type { TrafficSignals } from './TrafficSignals';
 import { J1_ROAD_START } from './J1Link';
 import { oneway, randomRoadSpot } from '../bogura/OsmRoads';
+import { boguraInside } from '../bogura/BoguraTerrain';
 import { OsmRoute } from '../bogura/OsmRoute';
 
 /** STEP J1-AI2: the player is this close (m) to the J1 centre -> some AI cars are placed inside the star (zone radius 315 m + the spawn ring 260 m = the zone is reachable). */
@@ -156,6 +157,7 @@ export class TrafficManager {
       const spot = randomRoadSpot(focus.x, focus.z, T.spawnMin, rmax, Math.random, (L) => !L.bridge && L.w >= 3);
       if (!spot) return;
       if (!this.d.terrainPhysics.hasColliderAt(spot.x, spot.z)) continue;
+      if (boguraInside(spot.x, spot.z) < 120) continue; // 2026-12-04: no new car near the district wall (they piled up there)
       let crowded = false;
       for (const v of this.d.vehicles.vehicles) {
         v.physWorld(V3);

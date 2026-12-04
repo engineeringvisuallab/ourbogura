@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AREAS } from './areas/BoguraAreas';
 import { OSM_TILE, loadTile, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
+import { ensureRoadLift } from './RoadLift';
 
 /**
  * OUR BOGURA light road layer (main thread): the OSM roads of the district as flat ribbons draped on the ground, one merged mesh per 5 km tile,
@@ -23,6 +24,8 @@ const SHOULDER = col(0x8b7b62);
 const BFS_BED = col(0xffffff);
 const BFS_EDGE = col(0xb88a78);
 const BFS_EARTH = col(0x9a8a72);
+const RCC = col(0xb4b1a9);
+const EARTH = col(0x8a7558);
 
 function noiseTexture(): THREE.CanvasTexture {
   const N = 256;
@@ -207,7 +210,8 @@ export class OsmRoadLayer {
       const d = this.boxDist(i, j, x, z);
       if (d > SHOW || this.tiles.has(key) || this.wanted.has(key)) continue;
       this.wanted.add(key);
-      void loadTile(i, j).then((t) => {
+      // the ribbons lie on the raised roads: the tile's lift raster first (RoadLift.ts)
+      void ensureRoadLift(i * OSM_TILE + 1, j * OSM_TILE + 1, (i + 1) * OSM_TILE - 1, (j + 1) * OSM_TILE - 1).then(() => loadTile(i, j)).then((t) => {
         if (t) this.queue.push(t);
         else this.tiles.set(key, { key, mesh: null, cx: i, cz: j });
       });
@@ -283,7 +287,13 @@ export class OsmRoadLayer {
       for (let k = 0; k < n; k++) pts[k * 3 + 1] = Math.max(pts[k * 3 + 1], y0 + ((y1 - y0) * k) / (n - 1));
     }
     const hw = L.w / 2;
-    if (L.surf === 'bfs') {
+    if (L.surf === 'rcc' || L.surf === 'earth') {
+      // hand-drawn concrete (RCC) or earth (kacha) road
+      b.ribbon(pts, hw + 0.6, 0, SHOULDER, -0.012);
+      b.ribbon(pts, hw, 0, L.surf === 'rcc' ? RCC : EARTH, 0.02);
+      return;
+    }
+    if (L.surf === 'bfs' || L.surf === 'hbb') {
       // BRICK FLAT SOLING: earth shoulders (the road sits on a low village embankment), the brick bed, a brick-on-edge course along both edges
       const dyb = 0.02;
       b.ribbon(pts, hw + 0.9, 0, BFS_EARTH, dyb - 0.03);

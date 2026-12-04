@@ -36,7 +36,7 @@ PATCHES = {
                    (940, 260, 962, 284)],
         'ponds': [(700, 105), (705, 255), (108, 305)],      # seeds (1 m raster px)
         'skip': [[(888, 0), (962, 0), (962, 150), (940, 120), (915, 60)]],  # river: left to the terrain
-        'roads': {'width': 3.66, 'surf': 'bfs'},             # 12 ft brick flat soling (BFS)
+        'roads': {'width': 3.66, 'surf': 'bfs', 'cls': 'village'},  # default for KML lines: 12 ft brick flat soling (BFS)
     },
 }
 
@@ -62,18 +62,42 @@ def osm_lines(x0, z0, x1, z1):
     return out
 
 
-def kml_lines(path):
+SURFS = {'bfs', 'hbb', 'asphalt', 'rcc', 'earth'}
+CLASSES = {'highway': (0, 1), 'primary': (0, 2), 'secondary': (1, 3), 'tertiary': (1, 4), 'village': (2, -1)}
+
+
+def road_spec(name, default):
+    """Placemark name -> road spec. Words (any order): a surface (bfs, hbb, asphalt, rcc, earth), a width ('12ft' or '3.6m'),
+    a class (highway, primary, secondary, tertiary, village). Missing words come from the patch default."""
+    spec = dict(default)
+    for w in (name or '').lower().replace(',', ' ').split():
+        if w in SURFS:
+            spec['surf'] = w
+        elif w in CLASSES:
+            spec['cls'] = w
+        elif re.fullmatch(r'[0-9.]+ft', w):
+            spec['width'] = round(float(w[:-2]) * 0.3048, 2)
+        elif re.fullmatch(r'[0-9.]+m', w):
+            spec['width'] = float(w[:-1])
+    return spec
+
+
+def kml_lines(path, default):
+    """Every LineString of a KML / KMZ (Google Earth Pro): (points in game metres, road spec from its Placemark name)."""
     txt = zipfile.ZipFile(path).read('doc.kml').decode() if path.lower().endswith('.kmz') else open(path, encoding='utf8').read()
     t = pyproj.Transformer.from_crs(4326, 32645, always_xy=True)
     out = []
-    for c in re.findall(r'<coordinates>(.*?)</coordinates>', txt, re.S):
-        P = []
-        for q in c.split():
-            lo, la = map(float, q.split(',')[:2])
-            E, N = t.transform(lo, la)
-            P.append((round(E - E0, 2), round(N0 - N, 2)))
-        if len(P) >= 2:
-            out.append(P)
+    for pm in re.findall(r'<Placemark>(.*?)</Placemark>', txt, re.S):
+        nm = re.search(r'<name>(.*?)</name>', pm, re.S)
+        spec = road_spec(nm.group(1) if nm else '', default)
+        for c in re.findall(r'<coordinates>(.*?)</coordinates>', pm, re.S):
+            P = []
+            for q in c.split():
+                lo, la = map(float, q.split(',')[:2])
+                E, N = t.transform(lo, la)
+                P.append((round(E - E0, 2), round(N0 - N, 2)))
+            if len(P) >= 2:
+                out.append((P, spec))
     return out
 
 
@@ -130,13 +154,13 @@ def run(pid, img_path, kml_paths, debug_dir=None):
     road_img = Image.new('L', (w, h), 0); dr = ImageDraw.Draw(road_img)
     local = []
     for kp in kml_paths:
-        for pts in kml_lines(kp):
-            local.append(pts)
-            dr.line([(x - X0, z - Z0) for x, z in pts], fill=255, width=int(round(P['roads']['width'] + 1.5)))
+        for pts, spec in kml_lines(kp, P['roads']):
+            local.append((pts, spec))
+            dr.line([(x - X0, z - Z0) for x, z in pts], fill=255, width=int(round(spec['width'] + 1.5)))
     # an OSM road drawn over by a local road is replaced by it (the game cuts it out too: OsmRoads.dropDuplicates)
     from shapely.geometry import LineString
     from shapely.ops import unary_union
-    cover = unary_union([LineString(q).buffer(12) for q in local]) if local else None
+    cover = unary_union([LineString(q).buffer(12) for q, _ in local]) if local else None
     for Ln in osm_lines(X0, Z0, X0 + w, Z0 + h):
         g = LineString(Ln['pts'])
         parts = [g] if cover is None or g.intersection(cover).length < 40 else [q for q in getattr(g.difference(cover), 'geoms', [g.difference(cover)]) if not q.is_empty]
@@ -254,7 +278,7 @@ def run(pid, img_path, kml_paths, debug_dir=None):
     return {
         'id': pid, 'name': P['name'], 'x0': round(X0, 1), 'z0': round(Z0, 1), 'cell': CELL, 'nx': gw, 'nz': gh, 'rle': ''.join(rle),
         'houses': [round(v, 2) for q in kept for v in (q[0], q[1], q[2], q[3], q[4], q[5])],
-        'roads': [{'w': P['roads']['width'], 'surf': P['roads']['surf'], 'p': [round(v, 2) for pt in pts for v in pt]} for pts in local],
+        'roads': [{'w': sp['width'], 'surf': sp['surf'], 'cls': sp.get('cls', 'village'), 'p': [round(v, 2) for pt in pts for v in pt]} for pts, sp in local],
     }
 
 
@@ -271,7 +295,7 @@ def main():
           '// classes: 0 none (terrain decides), 1 tree, 2 green field, 3 yellow / mustard field, 4 pond, 5 built (bari, bazar), 6 bare / yard',
           '// rle: one letter per run (A = class 0 ...), then the run length (missing = 1); rows north -> south (z grows), x east',
           '// houses: x, z, length, depth, yaw (rad, from +x towards +z), kind (0 tin shed, 1 pucca 1 floor, 2 pucca 2 floors, 3 red tin)',
-          'export interface LandPatchData { id: string; name: string; x0: number; z0: number; cell: number; nx: number; nz: number; rle: string; houses: number[]; roads: { w: number; surf: string; p: number[] }[] }',
+          'export interface LandPatchData { id: string; name: string; x0: number; z0: number; cell: number; nx: number; nz: number; rle: string; houses: number[]; roads: { w: number; surf: string; cls?: string; p: number[] }[] }',
           f'export const LAND_PATCHES: LandPatchData[] = {json.dumps(patches, separators=(",", ":"))};', '']
     open(os.path.join(ROOT, 'src/bogura/land/LandData.ts'), 'w').write('\n'.join(ts))
     print('wrote src/bogura/land/LandData.ts', sum(len(p['rle']) for p in patches), 'rle chars')
