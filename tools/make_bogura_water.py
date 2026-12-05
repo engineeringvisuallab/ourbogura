@@ -8,7 +8,7 @@ Our Bogura: WATER BODIES (rivers, ponds) from KMZ / KML  (2026-12-05, Roktim: "p
 
 Each polygon = the WATER AREA (the water edge). Placemark name decides the kind (change the rules in KINDS below):
   river : name has river / nodi / nod / khal / canal, or the area is over RIVER_AREA m2.
-          Ground stands 8 - 15 m above the water (bank), the water is 5 - 10 m deep, banks slope 1:3 (smoothstep).
+          Ground stands 4 - 8 m above the water (bank), the water is 5 - 10 m deep, the bank is steep: 3 - 5 m horizontal.
   pond  : everything else ("Untitled Polygon", "pukur", "pond" ...). Bank 2 - 3 m above the water, 2 - 4 m deep. Corners are rounded.
   A name can force the kind: start it with "river:" or "pond:" (e.g. "pond: Shimabari pukur"). Holes (inner rings) are islands.
 
@@ -36,7 +36,7 @@ IN_DIR = os.path.join(ROOT, 'tools/water')
 # ---------------------------------------------------------------- rules (Roktim's numbers)
 RIVER_AREA = 150000.0           # m2: a bigger polygon is a river even without a name hint
 KIND_RE = re.compile(r'river|nodi|\bnod\b|khal|canal|নদ|খাল', re.I)
-RIVER = dict(bank=(8.0, 15.0), depth=(5.0, 10.0), wave=900.0, ring=(20.0, 150.0), sigma=350.0, speed=0.8)
+RIVER = dict(bank=(4.0, 8.0), depth=(5.0, 10.0), wave=900.0, ring=(20.0, 150.0), sigma=350.0, speed=0.8)
 POND = dict(bank=(2.0, 3.0), depth=(2.0, 4.0), wave=0.0, ring=(8.0, 70.0), sigma=120.0, speed=0.0)
 POND_ROUND = 10.0               # m, rounds the corners of a pond polygon
 

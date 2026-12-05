@@ -19,11 +19,11 @@ Kind of a polygon (rules in the tool, `KINDS` / `RIVER_AREA`): name has river / 
 Force it with a name prefix: `river: Karatoya` or `pond: Shimabari pukur`.
 
 ## Profile (Roktim's numbers; change them in `tools/make_bogura_water.py` RIVER / POND and run again)
-- RIVER: the ground stands 8 - 15 m above the water (bank), the water is 5 - 10 m deep. Both vary slowly along the river (noise, 900 m).
+- RIVER: the ground stands 4 - 8 m above the water (bank; was 8 - 15 m, too high, Roktim 2026-12-05 after seeing it in the game), the water is 5 - 10 m deep. Both vary slowly along the river (noise, 900 m).
 - POND: bank 2 - 3 m, depth 2 - 4 m, one fixed value per pond, corners rounded (10 m).
-- The polygon is the WATER EDGE. Inside: the bed goes down 1:2.5 (smoothstep) to the depth. Outside: the bank rises 1:3 (smoothstep) to the natural ground.
+- The polygon is the WATER EDGE. Inside: the bed goes down 1:2.5 (smoothstep) to the depth. Outside: STEEP bank, it reaches the natural ground within 3 - 5 m horizontal (4 m bank -> 3 m, 8 m bank -> 5 m; `bankRun` in BoguraWater.ts).
 - Water surface = the ground in a 20 - 150 m ring round the water, smoothed 350 m along the river (so it runs gently downhill), minus the bank height.
-  Where the real ground is low (the south), the river bed goes below sea level (level 2 - 9 m, bed about -2 - 3 m). That is the result of 8 - 15 m banks.
+  Water level is now about 8 - 14 m, bed above sea level.
 - Flow: along the channel, downhill, 0.8 m/s (river); ponds still.
 
 ## Code

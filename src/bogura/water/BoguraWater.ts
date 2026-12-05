@@ -4,8 +4,8 @@
  *
  * Per place: sd = signed distance to the water edge (+ inside), level = water surface (m above sea), bank = how high the ground stands above
  * the water, depth = how deep the water is, (fx, fz) = flow (m/s).
- * Profile (applyWater): inside the bed goes down 1:2.5 (smoothstep) to `depth`; outside the bank rises 1:3 (smoothstep) to the natural ground.
- *   river: bank 8 - 15 m, depth 5 - 10 m.   pond: bank 2 - 3 m, depth 2 - 4 m.   (Roktim 2026-12-05; numbers live in the tool)
+ * Profile (applyWater): inside the bed goes down 1:2.5 (smoothstep) to `depth`; outside the bank rises steeply (3 - 5 m horizontal, smoothstep) to the natural ground.
+ *   river: bank 4 - 8 m, depth 5 - 10 m.   pond: bank 2 - 3 m, depth 2 - 4 m.   (Roktim 2026-12-05; numbers live in the tool)
  */
 import { WATER_BANK_B64, WATER_DEPTH_B64, WATER_FLOW_B64, WATER_LVL_B64, WATER_META, WATER_SDF_B64, WATER_TILES } from './BoguraWaterData';
 
@@ -33,7 +33,7 @@ for (let k = 0; k < WATER_TILES.length / 2; k++) INDEX.set((WATER_TILES[2 * k] +
 const tileKey = (tx: number, tz: number): number => (tx + 4096) * 8192 + (tz + 4096);
 
 /** How far from the water edge the bank can reach (m, largest bank 15 m x 3 + margin): beyond it nothing changes. */
-export const WATER_REACH = 50;
+export const WATER_REACH = 10;
 
 export interface WaterHit {
   /** signed distance to the water edge, m (+ inside the water) */
@@ -110,8 +110,10 @@ const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 
 
 /** Bed slope inside the water: the bed reaches the full depth at INNER x depth metres from the edge (1:2.5). */
 const INNER = 2.5;
-/** Bank slope: the ground meets the natural ground at OUTER x bank height metres from the edge (1:3). */
-const OUTER = 3;
+/** Bank slope (Roktim 2026-12-05): steep, the bank climbs to the natural ground within 3 - 5 m horizontal (4 m bank -> 3 m, 8 m bank -> 5 m). */
+function bankRun(bank: number): number {
+  return Math.min(5, Math.max(3, 3 + (bank - 4) * 0.5));
+}
 /** Water level is given where the ground is this close to the edge (m): the mesh needs a level next to the shore. */
 const LEVEL_MARGIN = 3;
 
@@ -125,7 +127,7 @@ export function waterGround(g: number, w: WaterHit, res: { water: number; fx: nu
     res.water = w.level; res.fx = w.fx; res.fz = w.fz;
     return w.level - w.depth * smooth(t);
   }
-  const s = -w.sd, run = Math.max(1, w.bank * OUTER);
+  const s = -w.sd, run = bankRun(w.bank);
   if (s < LEVEL_MARGIN) { res.water = w.level; res.fx = w.fx; res.fz = w.fz; } else res.water = NaN;
   if (s >= run) return g;
   const span = Math.max(g - w.level, 0.5);
