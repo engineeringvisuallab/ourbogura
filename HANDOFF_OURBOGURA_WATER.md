@@ -37,3 +37,15 @@ Force it with a name prefix: `river: Karatoya` or `pond: Shimabari pukur`.
 - Railway crossing: not checked.
 - Banani Bypass Mor pad blend zone comes within 25 m of the river bank: check.
 - Land layer (satellite colours, `skip` polygons in `make_bogura_land.py`) is not changed.
+
+
+## 2026-12-05 (2): smooth banks, automatic water bridges, steel rail bridge, colour layer removed (Roktim)
+- SMOOTH BANKS: the bank was a 3 - 5 m wall and the 4 m terrain lattice cut it into triangles. Now the bank run is about 1:2 (`bankRun`: 4 m bank -> 8 m, 8 m -> 16 m, max 18 m)
+  and chunks that hold water are built finer (`ChunkLoader.vertsFor`: LOD0 256 verts per side = 2 m, LOD1 128; `boguraWaterNearBox`). Everything else is as in Config.lod.
+- WATER BRIDGES: `OsmRoads.splitWaterBridges` (runs in buildTile): an OSM bridge line that really spans water gets `wb`; a non-bridge road that crosses water is cut
+  into dry | bridge (18 m past the water on each side) | dry. Numbered real roads (`real`) are not touched (only 2 touch the water, barely).
+  `OsmRoadLayer.waterBridge` draws it from the reference photo: concrete deck + footpaths, RED posts + WHITE rails, curved street lamps every 30 m,
+  pier rows (3 columns + cap beam) every 18 m down to the river bed, abutment walls, deck collider + railing colliders. Deck level = highest ground of the first / last ~24 m.
+- RAILWAY over a river: `RailTrackLayer` where the bed is > 2.6 m above the ground: Warren steel truss (chords, posts, diagonals, cross struts, deck plate) on concrete piers.
+- COLOUR LAYER: the satellite-colour ground drape of the land layer is OFF (`GROUND_DRAPE = false` in `LandLayer.ts`). Houses / trees / local roads of the land layer stay.
+- Check in the game: bridge deck height vs the road next to it (a step?), pier look in the water, truss clearance for trains, frame rate in the finer chunks.

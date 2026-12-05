@@ -33,7 +33,7 @@ for (let k = 0; k < WATER_TILES.length / 2; k++) INDEX.set((WATER_TILES[2 * k] +
 const tileKey = (tx: number, tz: number): number => (tx + 4096) * 8192 + (tz + 4096);
 
 /** How far from the water edge the bank can reach (m, largest bank 15 m x 3 + margin): beyond it nothing changes. */
-export const WATER_REACH = 10;
+export const WATER_REACH = 24;
 
 export interface WaterHit {
   /** signed distance to the water edge, m (+ inside the water) */
@@ -102,7 +102,7 @@ export function boguraWaterAt(x: number, z: number, o: WaterHit): boolean {
   o.depth = dp * 0.1;
   o.fx = fx * 0.02;
   o.fz = fz * 0.02;
-  if (sd < 0 && -sd > o.bank * 3 + 3) return false;
+  if (sd < 0 && -sd > o.bank * 2 + 4) return false;
   return true;
 }
 
@@ -132,4 +132,12 @@ export function waterGround(g: number, w: WaterHit, res: { water: number; fx: nu
   if (s >= run) return g;
   const span = Math.max(g - w.level, 0.5);
   return w.level + span * smooth(s / run);
+}
+
+/** Is there water (or its bank) inside this box (m)? Used to build the terrain finer there (tiles are 256 m, so this is a cheap, slightly generous test). */
+export function boguraWaterNearBox(x0: number, z0: number, x1: number, z1: number, margin = 30): boolean {
+  for (let tx = Math.floor((x0 - margin) / TILE); tx <= Math.floor((x1 + margin) / TILE); tx++)
+    for (let tz = Math.floor((z0 - margin) / TILE); tz <= Math.floor((z1 + margin) / TILE); tz++)
+      if (INDEX.has(tileKey(tx, tz))) return true;
+  return false;
 }

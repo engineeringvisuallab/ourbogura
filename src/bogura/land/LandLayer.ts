@@ -12,6 +12,8 @@ import { ensureRoadLift, roadLiftAt } from '../RoadLift';
  *    (flat roof with parapet). Merged into one mesh, a box collider each.
  * The trees are planted by the normal tree system (TreePlacement reads Land.ts): dense in the tree class, none on fields, ponds and houses.
  */
+/** Roktim 2026-12-05: the satellite-colour layer draped over the terrain is OFF (false). Houses, trees and roads of the land layer stay. */
+const GROUND_DRAPE = false;
 const SHOW = 2600;
 const LIFT = 0.05;
 const GRID = 4;
@@ -165,7 +167,8 @@ export class LandLayer {
   private build(): void {
     this.building = true;
     void Promise.all(this.boxes.map((b) => ensureRoadLift(b.x0 - 50, b.z0 - 50, b.x1 + 50, b.z1 + 50))).then(() => {
-      for (const p of landPatches()) this.buildGround(p);
+      // Roktim 2026-12-05: the extra colour layer over the terrain is removed (no ground drape); houses stay.
+      if (GROUND_DRAPE) for (const p of landPatches()) this.buildGround(p);
       if (LAND_HOUSES.length) this.buildHouses();
       this.built = true;
     });

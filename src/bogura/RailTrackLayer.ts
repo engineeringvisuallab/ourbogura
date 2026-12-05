@@ -246,8 +246,28 @@ export class RailTrackLayer {
       // bridge: a pier every 3rd sample + girders on both sides
       if (high) {
         if (k % 3 === 0) soup.box(x, (y - 0.5 + t.ground[k] - 1.5) / 2, z, 0.9, (y - 0.5 - (t.ground[k] - 1.5)) / 2, 2.2, Math.atan2(dx, dz), PIER);
-        soup.box(x + nx * (BED_HW + 0.15), y + 0.25, z + nz * (BED_HW + 0.15), 0.12, 0.85, STEP / 2 + 0.05, Math.atan2(dx, dz), GIRDER);
-        soup.box(x - nx * (BED_HW + 0.15), y + 0.25, z - nz * (BED_HW + 0.15), 0.12, 0.85, STEP / 2 + 0.05, Math.atan2(dx, dz), GIRDER);
+        // STEEL TRUSS BRIDGE (Roktim 2026-12-05): a Warren through-truss on each side: bottom + top chord, a post at the middle of the panel, two diagonals,
+        // a cross strut over the track at every panel and a steel deck plate under the sleepers. (Panels are STEP = 10 m long, 4.6 m high.)
+        const yaw = Math.atan2(dx, dz), TH = 4.6, TW = BED_HW + 0.35, hl = STEP / 2;
+        for (const sg of [1, -1]) {
+          const cx = x + nx * TW * sg, cz = z + nz * TW * sg;
+          soup.box(cx, y - 0.1, cz, 0.16, 0.45, hl + 0.05, yaw, GIRDER); // bottom chord (deep beam)
+          soup.box(cx, y + TH, cz, 0.2, 0.2, hl + 0.05, yaw, GIRDER); // top chord
+          soup.box(cx, y + TH / 2, cz, 0.14, TH / 2, 0.14, yaw, GIRDER); // middle post
+          soup.box(cx - dx * hl, y + TH / 2, cz - dz * hl, 0.14, TH / 2, 0.14, yaw, GIRDER); // panel-end post (shared with the next panel)
+          for (const e of [-1, 1]) { // diagonals as thin plates in the side plane: bottom end -> top middle
+            const bx0 = cx + dx * hl * e, bz0 = cz + dz * hl * e;
+            const w = 0.12;
+            const a0 = soup.vert(bx0 + nx * w, y + 0.1, bz0 + nz * w, GIRDER), a1 = soup.vert(bx0 - nx * w, y + 0.1, bz0 - nz * w, GIRDER);
+            const b0 = soup.vert(cx - nx * w, y + TH - 0.1, cz - nz * w, GIRDER), b1 = soup.vert(cx + nx * w, y + TH - 0.1, cz + nz * w, GIRDER);
+            soup.tri(a0, a1, b0); soup.tri(a0, b0, b1);
+            const a2 = soup.vert(bx0 + dx * 0.2, y + 0.1, bz0 + dz * 0.2, GIRDER), a3 = soup.vert(bx0 - dx * 0.2, y + 0.1, bz0 - dz * 0.2, GIRDER);
+            const b2 = soup.vert(cx - dx * 0.2, y + TH - 0.1, cz - dz * 0.2, GIRDER), b3 = soup.vert(cx + dx * 0.2, y + TH - 0.1, cz + dz * 0.2, GIRDER);
+            soup.tri(a2, a3, b2); soup.tri(a2, b2, b3);
+          }
+        }
+        soup.box(x, y + TH, z, TW, 0.14, 0.14, yaw, GIRDER); // cross strut over the track
+        soup.box(x, y - 0.35, z, TW, 0.12, hl + 0.05, yaw, GIRDER); // steel deck plate
       }
     }
     for (const sd of side) {

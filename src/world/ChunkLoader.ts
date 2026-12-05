@@ -1,7 +1,8 @@
 import { Config } from '../core/Config';
 import { Q } from '../core/Quality';
 import type { ChunkRequest, ChunkResult, GrassRequest, GrassResult, WorldDensity } from '../workers/messages';
-import { chunkKey } from './WorldGrid';
+import { chunkKey, chunkOriginX, chunkOriginZ } from './WorldGrid';
+import { boguraWaterNearBox } from '../bogura/water/BoguraWater';
 import { j300Active } from '../roads/junction/J300Switch';
 
 /** OUR BOGURA: absolute URL of the OSM road tiles for the workers (undefined when the Bogura map is off). */
@@ -53,6 +54,15 @@ export class ChunkLoader implements IChunkLoader {
     }
   }
 
+  /** OUR BOGURA: LOD 0 / 1 chunks that hold a river or pond are built finer (smooth banks); everything else as in Config.lod. */
+  private vertsFor(cx: number, cz: number, lod: number): number {
+    const n = Config.lod.vertsPerSide[lod];
+    if (lod > 1) return n;
+    const S = Config.world.chunkSize;
+    const x0 = chunkOriginX(cx), z0 = chunkOriginZ(cz);
+    return boguraWaterNearBox(x0, z0, x0 + S, z0 + S) ? (lod === 0 ? 256 : 128) : n;
+  }
+
   request(cx: number, cz: number, lod: number): Promise<ChunkResult> {
     const key = chunkKey(cx, cz);
     const id = `${key}@${lod}`;
@@ -65,7 +75,7 @@ export class ChunkLoader implements IChunkLoader {
         cz,
         lod,
         seed: this.seed,
-        vertsPerSide: Config.lod.vertsPerSide[lod],
+        vertsPerSide: this.vertsFor(cx, cz, lod),
         skirtDepth: Config.terrain.skirtDepth[lod],
         dens: density(),
         j300: j300Active(),

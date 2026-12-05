@@ -54,6 +54,10 @@ const RCC = col(0xb4b1a9);
 const CONCRETE = col(0xaaa79f);
 const PARAPET = col(0xcfccc3);
 const PIER = col(0x9e9b93);
+const BR_RED = col(0xc8352b);
+const BR_WHITE = col(0xf1efe8);
+const BR_KERB = col(0xb9b6ad);
+const BR_LAMP = col(0x6d7176);
 const RE_WALL = col(0xb8b2a4);
 const SLAB = col(0x9c9a94);
 /** Satmatha mor (the round island at the centre of the seven-road junction pad, BoguraRoadData pad at (8.8, -2.2)). */
@@ -498,7 +502,10 @@ export class OsmRoadLayer {
     for (let k = 0; k < n; k++) pts[k * 3 + 1] = this.ground(pts[k * 3], pts[k * 3 + 2]) + LIFT;
     if (L.bridge && n > 2) {
       // a bridge stays at its ends' level over the dip (river)
-      const y0 = pts[1], y1 = pts[(n - 1) * 3 + 1];
+      let y0 = pts[1], y1 = pts[(n - 1) * 3 + 1];
+      if (L.wb) { // water bridge: the ends stand on the highest ground of the first / last ~24 m (the bank slope must not bury the deck)
+        for (let k = 0; k < Math.min(4, n); k++) { y0 = Math.max(y0, pts[k * 3 + 1]); y1 = Math.max(y1, pts[(n - 1 - k) * 3 + 1]); }
+      }
       for (let k = 0; k < n; k++) pts[k * 3 + 1] = Math.max(pts[k * 3 + 1], y0 + ((y1 - y0) * k) / (n - 1));
     }
     const hw = L.w / 2;
@@ -513,6 +520,7 @@ export class OsmRoadLayer {
     }
     this.surface(b, L, pts, bb, pr);
     if (L.real && L.c === 0 && !L.sl && !L.bridge) this.approachWalls(L, pts, pr);
+    if (L.wb && n >= 2) this.waterBridge(L, pts, hw, pr);
     if (L.bridge && L.c === 0 && n >= 2 && isOverpass(pts[0], pts[2], pts[(n - 1) * 3], pts[(n - 1) * 3 + 2])) this.overpass(L, pts, hw, pr);
   }
 
@@ -659,6 +667,88 @@ export class OsmRoadLayer {
           pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
         }
       }
+    }
+  }
+
+  /**
+   * WATER BRIDGE (Roktim 2026-12-05, reference photo): a concrete bridge over a river. Deck slab with a footpath each side, kerb, RED posts with
+   * WHITE rails (the railing of the photo), street lamps (curved arm) every ~30 m, pier rows in the water (and cap beams), abutment walls at both ends,
+   * a driving-surface collider and railing colliders. Every road that spans water gets it (OsmRoads.splitWaterBridges).
+   */
+  private waterBridge(L: OsmLine, pts: number[], hw: number, pr: Props): void {
+    void L;
+    const n = pts.length / 3;
+    const W = hw + 1.3, DECK = 1.1, RH = 1.05; // half width incl. footpaths, slab thickness, railing height
+    const tot = Math.hypot(pts[(n - 1) * 3] - pts[0], pts[(n - 1) * 3 + 2] - pts[2]);
+    let sAcc = 0, lastPost = -9, lastPier = -99, lastLamp = -99;
+    for (let k = 0; k + 1 < n; k++) {
+      const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
+      const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len, nx = -tz, nz = tx;
+      const ya = pts[k * 3 + 1] + LIFT, yb = pts[k * 3 + 4] + LIFT;
+      // driving surface collider (the terrain under the bridge is the river bed)
+      const v0 = pr.deck.length / 3;
+      pr.deck.push(ax + nx * W, ya, az + nz * W, ax - nx * W, ya, az - nz * W, bx + nx * W, yb, bz + nz * W, bx - nx * W, yb, bz - nz * W);
+      pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+      // footpath strips + kerb line (concrete), slab sides and underside
+      for (const sd of [1, -1]) {
+        const e0 = hw * sd, e1 = W * sd;
+        pr.st.quad1([ax + nx * e0, ya + 0.12, az + nz * e0], [bx + nx * e0, yb + 0.12, bz + nz * e0], [bx + nx * e1, yb + 0.12, bz + nz * e1], [ax + nx * e1, ya + 0.12, az + nz * e1], sd > 0 ? BR_KERB : BR_KERB);
+        pr.st.quad1([ax + nx * e0, ya, az + nz * e0], [bx + nx * e0, yb, bz + nz * e0], [bx + nx * e0, yb + 0.12, bz + nz * e0], [ax + nx * e0, ya + 0.12, az + nz * e0], BR_KERB);
+        pr.st.quad1([ax + nx * e1, ya - DECK, az + nz * e1], [bx + nx * e1, yb - DECK, bz + nz * e1], [bx + nx * e1, yb, bz + nz * e1], [ax + nx * e1, ya, az + nz * e1], CONCRETE); // slab edge (outer)
+        pr.st.quad1([bx + nx * e1, yb - DECK, bz + nz * e1], [ax + nx * e1, ya - DECK, az + nz * e1], [ax + nx * e1, ya, az + nz * e1], [bx + nx * e1, yb, bz + nz * e1], CONCRETE);
+        // white top rail + lower rail between the posts, along the whole piece
+        const rx = nx * (W - 0.12) * sd, rz = nz * (W - 0.12) * sd;
+        for (const [h0, h1] of [[RH - 0.16, RH], [0.45, 0.58]] as const) {
+          pr.st.quad1([ax + rx, ya + h0, az + rz], [bx + rx, yb + h0, bz + rz], [bx + rx, yb + h1, bz + rz], [ax + rx, ya + h1, az + rz], BR_WHITE);
+          pr.st.quad1([bx + rx, yb + h0, bz + rz], [ax + rx, ya + h0, az + rz], [ax + rx, ya + h1, az + rz], [bx + rx, yb + h1, bz + rz], BR_WHITE);
+        }
+        pr.walls.push([ax + rx, az + rz, bx + rx, bz + rz, Math.min(ya, yb), RH]);
+        // red posts every 2.5 m
+        for (let s = Math.ceil((sAcc + 0.001) / 2.5) * 2.5; s < sAcc + len + 0.001; s += 2.5) {
+          if (s - lastPost < 0.01 && sd > 0) continue;
+          const u = (s - sAcc) / len, px = ax + (bx - ax) * u, pz = az + (bz - az) * u, py = ya + (yb - ya) * u;
+          pr.st.box(px + rx, pz + rz, py, py + RH, 0.13, 0.13, tx, tz, BR_RED);
+        }
+      }
+      lastPost = sAcc;
+      const U = [[ax + nx * W, ya - DECK, az + nz * W], [bx + nx * W, yb - DECK, bz + nz * W], [bx - nx * W, yb - DECK, bz - nz * W], [ax - nx * W, ya - DECK, az - nz * W]];
+      pr.st.quad1(U[0], U[1], U[2], U[3], CONCRETE);
+      pr.st.quad1(U[3], U[2], U[1], U[0], CONCRETE);
+      // piers: a row of 3 columns + cap beam every ~18 m wherever the river bed is clearly below the deck
+      for (let s = Math.ceil((sAcc + 0.01) / 18) * 18; s < sAcc + len; s += 18) {
+        if (s < 6 || s > tot - 6 || s - lastPier < 17) continue;
+        const u = (s - sAcc) / len, px = ax + (bx - ax) * u, pz = az + (bz - az) * u, y1 = ya + (yb - ya) * u - DECK;
+        lastPier = s;
+        for (const o of [-W + 1.4, 0, W - 1.4]) {
+          const qx = px + nx * o, qz = pz + nz * o, g = this.ground(qx, qz) - 0.8;
+          if (y1 - g < 1.5) continue;
+          pr.st.box(qx, qz, g, y1, 0.55, 0.55, tx, tz, PIER);
+          pr.boxes.push([qx, qz, g, y1, 0.55, 0.55, tx, tz]);
+        }
+        pr.st.box(px, pz, y1 - 0.7, y1, W - 0.4, 0.7, tx, tz, CONCRETE); // cap beam
+      }
+      // street lamps every ~30 m on the left and right edge, alternating (pole, curved arm, lamp head)
+      for (let s = Math.ceil((sAcc + 0.01) / 30) * 30; s < sAcc + len; s += 30) {
+        if (s < 4 || s > tot - 4 || s - lastLamp < 29) continue;
+        lastLamp = s;
+        const u = (s - sAcc) / len, px = ax + (bx - ax) * u, pz = az + (bz - az) * u, py = ya + (yb - ya) * u;
+        for (const sd of [1, -1]) {
+          const qx = px + nx * (W - 0.35) * sd, qz = pz + nz * (W - 0.35) * sd;
+          pr.st.box(qx, qz, py, py + 8.5, 0.09, 0.09, tx, tz, BR_LAMP);
+          const ix = -nx * sd; const iz = -nz * sd; // toward the road
+          pr.st.box(qx + ix * 1.1, qz + iz * 1.1, py + 8.4, py + 8.52, 0.06, 1.15, -iz, ix, BR_LAMP); // arm
+          pr.st.box(qx + ix * 2.2, qz + iz * 2.2, py + 8.3, py + 8.42, 0.22, 0.38, -iz, ix, BR_WHITE); // lamp head
+        }
+      }
+      sAcc += len;
+    }
+    // abutments: a concrete wall across the road at each end, from the ground up to the underside of the slab
+    for (const [k, dir] of [[0, 1], [n - 1, -1]] as const) {
+      const x = pts[k * 3], z = pts[k * 3 + 2], y = pts[k * 3 + 1] + LIFT;
+      const k2 = k + dir, tx0 = pts[k2 * 3] - x, tz0 = pts[k2 * 3 + 2] - z, l = Math.hypot(tx0, tz0) || 1, tx = tx0 / l, tz = tz0 / l;
+      const ax = x + tx * 0.6, az = z + tz * 0.6;
+      const g = Math.min(this.ground(ax - tz * W, az + tx * W), this.ground(ax + tz * W, az - tx * W), this.ground(ax, az)) - 0.5;
+      pr.st.box(ax, az, g, y - DECK + 0.1, W + 0.3, 0.6, tx, tz, RE_WALL);
     }
   }
 
