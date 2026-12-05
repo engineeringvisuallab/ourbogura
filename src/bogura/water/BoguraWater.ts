@@ -7,6 +7,7 @@
  * Profile (applyWater): inside the bed goes down 1:2.5 (smoothstep) to `depth`; outside the bank rises steeply (3 - 5 m horizontal, smoothstep) to the natural ground.
  *   river: bank 4 - 8 m, depth 5 - 10 m.   pond: bank 2 - 3 m, depth 2 - 4 m.   (Roktim 2026-12-05; numbers live in the tool)
  */
+import { CHAR_B64, CHAR_GREEN_B64, CHAR_META, CHAR_TILES } from './BoguraCharData';
 import { WATER_BANK_B64, WATER_DEPTH_B64, WATER_FLOW_B64, WATER_LVL_B64, WATER_META, WATER_SDF_B64, WATER_TILES } from './BoguraWaterData';
 
 function decode(b64: string): Uint8Array {
@@ -46,10 +47,13 @@ export interface WaterHit {
   depth: number;
   fx: number;
   fz: number;
+  /** world position of the sample (set by boguraWaterAt; the char layer needs it) */
+  x: number;
+  z: number;
 }
 
 export function makeWaterHit(): WaterHit {
-  return { sd: 0, level: 0, bank: 0, depth: 0, fx: 0, fz: 0 };
+  return { sd: 0, level: 0, bank: 0, depth: 0, fx: 0, fz: 0, x: 0, z: 0 };
 }
 
 const SDF_FAR = -127 * QS;
@@ -97,6 +101,8 @@ export function boguraWaterAt(x: number, z: number, o: WaterHit): boolean {
     fx += FLOW[2 * o2] * wgt; fz += FLOW[2 * o2 + 1] * wgt;
   }
   o.sd = sd;
+  o.x = x;
+  o.z = z;
   o.level = lv * 0.01;
   o.bank = bk * 0.1;
   o.depth = dp * 0.1;
@@ -104,6 +110,44 @@ export function boguraWaterAt(x: number, z: number, o: WaterHit): boolean {
   o.fz = fz * 0.02;
   if (sd < 0 && -sd > o.bank * 2 + 4) return false;
   return true;
+}
+
+
+// ---------------------------------------------------------------- CHARS (sand bars / green islands inside the river; tools/make_bogura_chars.py)
+// code per 4 m cell: -128 none | -100..0 bed at (code/100) x depth below the water | 1..127 land, 0.05 m above the water
+const CH_N = CHAR_META.n, CH_TILE = CHAR_META.tile, CH_CELL = CHAR_META.cell;
+const CHAR = new Int8Array(decode(CHAR_B64).buffer);
+const CHAR_GREEN = decode(CHAR_GREEN_B64);
+const CHAR_INDEX = new Map<number, number>();
+for (let k = 0; k < CHAR_TILES.length / 2; k++) CHAR_INDEX.set(tileKey(CHAR_TILES[2 * k], CHAR_TILES[2 * k + 1]), k);
+
+function charCell(i: number, j: number): number {
+  const ti = Math.floor(i / CH_N), tj = Math.floor(j / CH_N);
+  const k = CHAR_INDEX.get(tileKey(ti, tj));
+  if (k === undefined) return -100;
+  const c = CHAR[k * CH_N * CH_N + (j - tj * CH_N) * CH_N + (i - ti * CH_N)];
+  return c === -128 ? -100 : c; // no char = the river bed (-100): continuous with the outer end of the char slope
+}
+
+/** Char code at (x, z), bilinear between 4 m cells (the code is monotonic in height, so mixing is fine). -100 = river bed (no char here). */
+export function boguraCharCode(x: number, z: number): number {
+  if (!CHAR_INDEX.has(tileKey(Math.floor(x / CH_TILE), Math.floor(z / CH_TILE)))) return -100;
+  const u = x / CH_CELL - 0.5, v = z / CH_CELL - 0.5;
+  const i0 = Math.floor(u), j0 = Math.floor(v), fu = u - i0, fv = v - j0;
+  const a = charCell(i0, j0), b = charCell(i0 + 1, j0), c = charCell(i0, j0 + 1), d = charCell(i0 + 1, j0 + 1);
+  return (a + (b - a) * fu) * (1 - fv) + (c + (d - c) * fu) * fv;
+}
+
+/** Is (x, z) on a GREEN char (grass, trees, houses) that is dry land? Returns the land height above the water in m, or -1. */
+export function boguraGreenCharLand(x: number, z: number): number {
+  const ti = Math.floor(x / CH_TILE), tj = Math.floor(z / CH_TILE);
+  const k = CHAR_INDEX.get(tileKey(ti, tj));
+  if (k === undefined) return -1;
+  const i = Math.min(CH_N - 1, Math.floor((x - ti * CH_TILE) / CH_CELL)), j = Math.min(CH_N - 1, Math.floor((z - tj * CH_TILE) / CH_CELL));
+  const o = k * CH_N * CH_N + j * CH_N + i;
+  if (!CHAR_GREEN[o]) return -1;
+  const c = CHAR[o];
+  return c >= 4 ? c * 0.05 : -1;
 }
 
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
@@ -125,7 +169,14 @@ export function waterGround(g: number, w: WaterHit, res: { water: number; fx: nu
   if (w.sd >= 0) {
     const t = Math.min(1, w.sd / Math.max(1, w.depth * INNER));
     res.water = w.level; res.fx = w.fx; res.fz = w.fz;
-    return w.level - w.depth * smooth(t);
+    const bed = w.level - w.depth * smooth(t);
+    // CHARS: a char only RAISES the bed (max); its slopes are gentle and end at the river bed, so there is no step
+    const cc = boguraCharCode(w.x, w.z);
+    if (cc > -100) {
+      const ch = cc <= 0 ? w.level + (w.depth * cc) / 100 : w.level + cc * 0.05;
+      return Math.max(bed, ch);
+    }
+    return bed;
   }
   const s = -w.sd, run = bankRun(w.bank);
   if (s < LEVEL_MARGIN) { res.water = w.level; res.fx = w.fx; res.fz = w.fz; } else res.water = NaN;

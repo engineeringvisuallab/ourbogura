@@ -1,0 +1,10 @@
+OUR BOGURA - RIVER CHARS (2026-12-05)
+Files (copy over the project, same paths):
+  tools/make_bogura_chars.py            NEW  (reads River Char folders of the KMZ; numpy scipy pillow only)
+  tools/water/Our_Bogura.kmz            NEW KMZ (has Jamuna + River Char). Replaces the old one.
+  src/bogura/water/BoguraCharData.ts    GENERATED (already made from this KMZ)
+  src/bogura/water/BoguraWater.ts       char bed in waterGround + boguraCharCode / boguraGreenCharLand
+  src/vegetation/TreePlacement.ts       charTree: trees on green chars only
+Then:  python3 tools/make_bogura_water.py .   (Jamuna is a big polygon: see note)   ->  npx tsc --noEmit
+NOT done yet: CHAR_HOUSES (70 positions) are in the data but no building code draws them.
+Not run here: tsc, make_bogura_water.py (shapely/pyproj missing in my sandbox), the game itself.

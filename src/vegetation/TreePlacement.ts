@@ -2,7 +2,7 @@ import { onOsmRoad } from '../bogura/OsmRoads';
 import { nearFleet } from '../bogura/Fleet';
 import { townBuiltAt } from '../bogura/town/TownBlock';
 import { Land, landAt, landBlocked, onHouse } from '../bogura/land/Land';
-import { boguraWaterAt, makeWaterHit, type WaterHit } from '../bogura/water/BoguraWater';
+import { boguraGreenCharLand, boguraWaterAt, makeWaterHit, type WaterHit } from '../bogura/water/BoguraWater';
 import { roadsideTrees } from '../bogura/RoadsideTrees';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
 import { hkLoopTrees, inHkGarden, inHkInfield } from '../roads/ring/HkInfieldData';
@@ -779,6 +779,31 @@ export class TreePlacer {
     return { kind, x, y: this.footY(h, slope, kind, scale), z, scale, yaw: yaw * Math.PI * 2, tint: 0.85 + tint * 0.3 };
   }
 
+  /**
+   * OUR BOGURA RIVER CHARS (2026-12-05, Roktim: "akta gachpala ase"): only on GREEN chars (tools/make_bogura_chars.py), on dry land. Denser on the high middle,
+   * thin near the shore. Broadleaf, bamboo, banana, coconut, date and palmyra palms. Sand chars get nothing.
+   */
+  private charTree(gi: number, gj: number, ox: number, oz: number, i: number, j: number): PlacedTree | null {
+    if (!Config.bogura.enabled) return null;
+    const cell = V.cellSize;
+    const rng = mulberry32(hash2D(this.seed ^ 0xc4a2b1, gi, gj));
+    const chance = rng(), jx = rng(), jz = rng(), u = rng(), sc = rng(), yaw = rng(), tint = rng();
+    const x = ox + (i + jx) * cell, z = oz + (j + jz) * cell;
+    const hl = boguraGreenCharLand(x, z);
+    if (hl < 0) return null;
+    if (chance > 0.18 + 0.5 * Math.min(1, hl / 1.6)) return null;
+    const s = this.sample;
+    this.gen.sample(x, z, s);
+    const h = s.h;
+    if (!Number.isNaN(s.water) && h < s.water + V.waterMargin) return null;
+    this.gen.sample(x + 2, z, this.sx);
+    this.gen.sample(x, z + 2, this.sz);
+    const slope = Math.hypot(this.sx.h - h, this.sz.h - h) / 2;
+    const kind = u < 0.35 ? TreeKind.broadleaf : u < 0.5 ? TreeKind.bamboo : u < 0.65 ? TreeKind.banana : u < 0.8 ? TreeKind.coconut : u < 0.9 ? TreeKind.datePalm : TreeKind.palmyra;
+    const scale = V.treeSizeOutside * (kind === TreeKind.coconut ? 1.1 + 0.5 * sc : kind === TreeKind.banana ? 0.9 + 0.4 * sc : kind === TreeKind.bamboo ? 1 + 0.4 * sc : kind === TreeKind.broadleaf ? 0.9 + 0.6 * sc : 1.0 + 0.5 * sc);
+    return { kind, x, y: this.footY(h, slope, kind, scale), z, scale, yaw: yaw * Math.PI * 2, tint: 0.85 + tint * 0.3 };
+  }
+
   /** Is there open water within `d` metres (4 compass points)? Used for the bank palms. */
   private waterNear(x: number, z: number, d: number): boolean {
     const s = this.sw;
@@ -802,7 +827,7 @@ export class TreePlacer {
     for (let k = 0; k < TREE_KIND_COUNT; k++) lists.push([]);
     for (let j = 0; j < perSide; j++) {
       for (let i = 0; i < perSide; i++) {
-        let t = this.cellTree(gx0 + i, gz0 + j) ?? this.pondTree(gx0 + i, gz0 + j, ox, oz, i, j);
+        let t = this.cellTree(gx0 + i, gz0 + j) ?? this.pondTree(gx0 + i, gz0 + j, ox, oz, i, j) ?? this.charTree(gx0 + i, gz0 + j, ox, oz, i, j);
         // FAR jungle (chunks of LOD >= 1, beyond the near distance): only `dense.farKeep` of the canopy trees are drawn (a fixed random share per cell, so it never flickers)
         if (t && lod > 0 && this.denseAt(t.x, t.z) > 0.3 && mulberry32(hash2D(this.seed ^ 0xfa47, gx0 + i, gz0 + j))() >= D.farKeep) t = null;
         if (t) lists[t.kind].push(t.x - ox, t.y, t.z - oz, t.scale, t.yaw, t.tint);
