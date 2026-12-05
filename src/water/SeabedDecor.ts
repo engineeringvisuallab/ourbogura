@@ -594,7 +594,7 @@ float swN(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 
       }
     }
     // rocks
-    if (rocky > 0.55 && r4 < 0.45) {
+    if (rocky > 0.55 && r4 < 0.09) { // Roktim 2026-12-05: river-bed stones cut to 20 % (was r4 < 0.45)
       const sc = 0.4 + r1 * r1 * 2.4;
       out.push({
         kind: 3, x: x + (r2 - 0.5) * 3, y: s.h + 0.05 * sc, z: z + (r3 - 0.5) * 3, yaw: r1 * 6.28,

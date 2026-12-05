@@ -17,7 +17,7 @@ export interface WaterMeshData {
   depth: Float32Array;
   /** Flow velocity (x,z) in m/s per vertex. */
   flow: Float32Array;
-  indices: Uint16Array;
+  indices: Uint16Array | Uint32Array;
   minY: number;
   maxY: number;
 }
@@ -279,7 +279,7 @@ function buildWater(
       if (y > maxY) maxY = y;
     }
   }
-  return { positions, normals, depth, flow, indices: new Uint16Array(idx), minY, maxY };
+  return { positions, normals, depth, flow, indices: vcount > 65535 ? new Uint32Array(idx) : new Uint16Array(idx), minY, maxY };
 }
 
 const indexCache = new Map<number, Uint16Array | Uint32Array>();

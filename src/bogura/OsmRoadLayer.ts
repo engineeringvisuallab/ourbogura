@@ -7,6 +7,7 @@ import { CITY_ROADS } from './BoguraAdmin';
 import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
 import { FLY, FOOT_W, OSM_TILE, crossingNear, flyBeside, flyLift, footInner, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
 import { ensureRoadLift, overpassRaise } from './RoadLift';
+import { boguraWaterAt, makeWaterHit } from './water/BoguraWater';
 
 /**
  * OUR BOGURA light road layer (main thread): the OSM roads of the district as flat ribbons draped on the ground, one merged mesh per 5 km tile,
@@ -392,6 +393,7 @@ export class OsmRoadLayer {
     const pr: Props = { kerb: [], kerbCol: [], post: [], rails: new Builder(), walls: [], st: new Builder(), deck: [], deckIdx: [], boxes: [] };
     // draw order: small roads first, main roads on top (same height, later = drawn over by polygon order within one mesh)
     const lines = [...t.lines].sort((a, c) => c.c - a.c);
+    this.planWaterBridges(lines);
     for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb, pr);
     if (Math.floor(SATMATHA.x / OSM_TILE) === t.i && Math.floor(SATMATHA.z / OSM_TILE) === t.j) this.satmatha(pr);
     const mesh = new THREE.Mesh(b.geometry(), this.mat);
@@ -409,6 +411,44 @@ export class OsmRoadLayer {
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     return { mesh, body };
+  }
+
+  /** deck level (m) of every water-bridge line of the tile being built */
+  private readonly wbLevel = new Map<OsmLine, number>();
+
+  /**
+   * Water bridges: the OSM bridge is cut in several pieces. Pieces that touch (ends within 1.5 m) form one bridge; its deck is FLAT at the
+   * highest ground of its points that are outside the river bank (so the bank slope never buries it, and the pieces always join).
+   */
+  private planWaterBridges(lines: OsmLine[]): void {
+    this.wbLevel.clear();
+    const w = lines.filter((l) => l.wb);
+    if (!w.length) return;
+    const par = w.map((_, i) => i);
+    const find = (i: number): number => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
+    const ends = (l: OsmLine): number[] => [l.p[0], l.p[1], l.p[l.p.length - 2], l.p[l.p.length - 1]];
+    for (let i = 0; i < w.length; i++) for (let j = i + 1; j < w.length; j++) {
+      const a = ends(w[i]), c = ends(w[j]);
+      for (let u = 0; u < 2; u++) for (let v = 0; v < 2; v++) if (Math.hypot(a[u * 2] - c[v * 2], a[u * 2 + 1] - c[v * 2 + 1]) < 1.5) par[find(i)] = find(j);
+    }
+    const hit = makeWaterHit();
+    const best = new Map<number, number>();
+    const fallback = new Map<number, number>();
+    for (let i = 0; i < w.length; i++) {
+      const r = find(i), p = w[i].p;
+      for (let k = 0; k + 3 < p.length; k += 2) {
+        const n = Math.max(1, Math.ceil(Math.hypot(p[k + 2] - p[k], p[k + 3] - p[k + 1]) / 4));
+        for (let s = 0; s <= n; s++) {
+          const x = p[k] + ((p[k + 2] - p[k]) * s) / n, z = p[k + 1] + ((p[k + 3] - p[k + 1]) * s) / n;
+          const g = this.ground(x, z) + LIFT;
+          if (!boguraWaterAt(x, z, hit) || hit.sd < -(hit.bank * 2 + 1)) best.set(r, Math.max(best.get(r) ?? -Infinity, g)); // beyond the bank slope = natural ground
+        }
+      }
+      // no dry point at all: the highest ground at the two ends
+      const e = ends(w[i]);
+      fallback.set(r, Math.max(fallback.get(r) ?? -Infinity, this.ground(e[0], e[1]) + LIFT, this.ground(e[2], e[3]) + LIFT));
+    }
+    for (let i = 0; i < w.length; i++) { const r = find(i); this.wbLevel.set(w[i], (best.get(r) ?? fallback.get(r)) as number); }
   }
 
   /** Kerb blocks (instanced, painted), guardrail posts (instanced) and rails (one mesh) as children of the tile mesh. */
@@ -503,10 +543,9 @@ export class OsmRoadLayer {
     if (L.bridge && n > 2) {
       // a bridge stays at its ends' level over the dip (river)
       let y0 = pts[1], y1 = pts[(n - 1) * 3 + 1];
-      if (L.wb) { // water bridge: the ends stand on the highest ground of the first / last ~24 m (the bank slope must not bury the deck)
-        for (let k = 0; k < Math.min(4, n); k++) { y0 = Math.max(y0, pts[k * 3 + 1]); y1 = Math.max(y1, pts[(n - 1 - k) * 3 + 1]); }
-      }
-      for (let k = 0; k < n; k++) pts[k * 3 + 1] = Math.max(pts[k * 3 + 1], y0 + ((y1 - y0) * k) / (n - 1));
+      const flat = L.wb ? this.wbLevel.get(L) : undefined;
+      if (flat !== undefined) { y0 = flat; y1 = flat; } // water bridge: one flat deck level for the whole bridge (all its OSM pieces)
+      for (let k = 0; k < n; k++) pts[k * 3 + 1] = flat !== undefined ? flat : Math.max(pts[k * 3 + 1], y0 + ((y1 - y0) * k) / (n - 1));
     }
     const hw = L.w / 2;
     if (L.fly) { this.flyover(b, L, pts, hw, pr); return; }
