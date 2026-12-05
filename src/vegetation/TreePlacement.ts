@@ -1,7 +1,8 @@
 import { onOsmRoad } from '../bogura/OsmRoads';
 import { nearFleet } from '../bogura/Fleet';
 import { townBuiltAt } from '../bogura/town/TownBlock';
-import { Land, landAt, landBlocked } from '../bogura/land/Land';
+import { Land, landAt, landBlocked, onHouse } from '../bogura/land/Land';
+import { boguraWaterAt, makeWaterHit, type WaterHit } from '../bogura/water/BoguraWater';
 import { roadsideTrees } from '../bogura/RoadsideTrees';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
 import { hkLoopTrees, inHkGarden, inHkInfield } from '../roads/ring/HkInfieldData';
@@ -749,6 +750,35 @@ export class TreePlacer {
     }
   }
 
+  private readonly pwHit: WaterHit = makeWaterHit();
+  /**
+   * POND RING (Roktim 2026-12-05, "pond gular charpase gach thakbe, bisesh kore narikel"): trees all round every pond (KMZ water with a low bank, not rivers):
+   * a band from 1.5 to 11 m outside the water edge, about every second cell, coconut palms first (45 %), then banana, date palm, mango / jackfruit-like shade trees
+   * and a few bamboo clumps. Own random stream; never on a road, a house or in the water.
+   */
+  private pondTree(gi: number, gj: number, ox: number, oz: number, i: number, j: number): PlacedTree | null {
+    if (!Config.bogura.enabled) return null;
+    const cell = V.cellSize;
+    const rng = mulberry32(hash2D(this.seed ^ 0x90d77ee, gi, gj));
+    const chance = rng(), jx = rng(), jz = rng(), u = rng(), sc = rng(), yaw = rng(), tint = rng(), v = rng();
+    if (chance > 0.55) return null;
+    const x = ox + (i + jx) * cell, z = oz + (j + jz) * cell;
+    const w = this.pwHit;
+    if (!boguraWaterAt(x, z, w) || w.bank > 3.6 || w.sd > -1.5 || w.sd < -11) return null; // a pond ring only (river banks are 4 - 8 m)
+    if (landBlocked(x, z) || onHouse(x, z, 2.5) || this.nearRoad(x, z)) return null;
+    const s = this.sample;
+    this.gen.sample(x, z, s);
+    const h = s.h;
+    if (!Number.isNaN(s.water) && h < s.water + V.waterMargin) return null;
+    this.gen.sample(x + 2, z, this.sx);
+    this.gen.sample(x, z + 2, this.sz);
+    const slope = Math.hypot(this.sx.h - h, this.sz.h - h) / 2;
+    const kind = u < 0.45 ? TreeKind.coconut : u < 0.62 ? TreeKind.banana : u < 0.74 ? TreeKind.datePalm : u < 0.84 ? TreeKind.palmyra : u < 0.92 ? TreeKind.broadleaf : TreeKind.bamboo;
+    const scale = V.treeSizeOutside * (kind === TreeKind.coconut ? 1.2 + 0.5 * sc : kind === TreeKind.banana ? 0.95 + 0.4 * sc : kind === TreeKind.bamboo ? 1 + 0.4 * sc : kind === TreeKind.broadleaf ? 1 + 0.6 * sc : 1.1 + 0.5 * sc);
+    void v;
+    return { kind, x, y: this.footY(h, slope, kind, scale), z, scale, yaw: yaw * Math.PI * 2, tint: 0.85 + tint * 0.3 };
+  }
+
   /** Is there open water within `d` metres (4 compass points)? Used for the bank palms. */
   private waterNear(x: number, z: number, d: number): boolean {
     const s = this.sw;
@@ -772,7 +802,7 @@ export class TreePlacer {
     for (let k = 0; k < TREE_KIND_COUNT; k++) lists.push([]);
     for (let j = 0; j < perSide; j++) {
       for (let i = 0; i < perSide; i++) {
-        let t = this.cellTree(gx0 + i, gz0 + j);
+        let t = this.cellTree(gx0 + i, gz0 + j) ?? this.pondTree(gx0 + i, gz0 + j, ox, oz, i, j);
         // FAR jungle (chunks of LOD >= 1, beyond the near distance): only `dense.farKeep` of the canopy trees are drawn (a fixed random share per cell, so it never flickers)
         if (t && lod > 0 && this.denseAt(t.x, t.z) > 0.3 && mulberry32(hash2D(this.seed ^ 0xfa47, gx0 + i, gz0 + j))() >= D.farKeep) t = null;
         if (t) lists[t.kind].push(t.x - ox, t.y, t.z - oz, t.scale, t.yaw, t.tint);

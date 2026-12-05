@@ -55,3 +55,8 @@ Force it with a name prefix: `river: Karatoya` or `pond: Shimabari pukur`.
 - No rule turns ordinary roads into bridges any more. Only the real OSM bridge lines near water are marked `wb` (`OsmRoads.markWaterBridges`).
 - `OsmRoadLayer.drawWaterBridges`: ONE bridge per crossing (all touching OSM pieces together): straight flat deck between the two farthest ends, own asphalt + lane lines, then `waterBridge` (red-white railings, lamps, piers, abutments). The plain OSM pieces of that bridge are not drawn (`line()` returns for `wb`).
 - Deck level = highest natural ground beside the bank (`planWaterBridges`). Fixed: water mesh index overflow with 256-vert chunks (`buildWater` now Uint32).
+
+
+## 2026-12-05 (4): new KMZ + pond trees (Roktim)
+- `tools/water/Our_Bogura.kmz` replaces `Waterbody.kmz` (it has everything of it): Korotoa River (bigger), Bangali River, Khal, 7 ponds. Tool run: make_bogura_water.py + make_bogura_town.py. DELETE the old `tools/water/Waterbody.kmz` (two files would double the water).
+- POND RING TREES (`TreePlacement.pondTree`): a pond (bank <= 3.6 m) gets trees 1.5 - 11 m outside its edge, about every 2nd cell: coconut 45 %, banana, date, palmyra, broadleaf, a few bamboo. Not on roads / houses.
