@@ -60,3 +60,16 @@ Force it with a name prefix: `river: Karatoya` or `pond: Shimabari pukur`.
 ## 2026-12-05 (4): new KMZ + pond trees (Roktim)
 - `tools/water/Our_Bogura.kmz` replaces `Waterbody.kmz` (it has everything of it): Korotoa River (bigger), Bangali River, Khal, 7 ponds. Tool run: make_bogura_water.py + make_bogura_town.py. DELETE the old `tools/water/Waterbody.kmz` (two files would double the water).
 - POND RING TREES (`TreePlacement.pondTree`): a pond (bank <= 3.6 m) gets trees 1.5 - 11 m outside its edge, about every 2nd cell: coconut 45 %, banana, date, palmyra, broadleaf, a few bamboo. Not on roads / houses.
+
+
+## 2026-12-05 (5): Jamuna chars, KMZ overpasses, extras (Roktim)
+KMZ `Our_Bogura.kmz` (new) = Waterbory (Jamuna, Korotoa, Bangali, Khal, ponds) + River Char (9 Green sandy, 4 Sandy) + Highway Overpass (9 Bridge, 17 Embankment) + Important Features (Bogura Markaj Mosjid). Roads / Railway folders are empty.
+Run order: `make_bogura_water.py` -> `make_bogura_chars.py` -> `make_bogura_overpasses_kmz.py` -> `make_bogura_extras.py` -> `make_bogura_town.py` -> `npx tsc --noEmit`. Delete `tools/water/Waterbody.kmz`.
+- CHARS (`tools/make_bogura_chars.py` -> `BoguraCharData.ts`, `BoguraWater.ts` boguraCharCode / boguraGreenCharLand, `waterGround` takes max(river bed, char)):
+  Roktim: char depth 60 % LESS than the river (depth at the polygon edge = 0.4 x river depth); 2 kinds: sand only / green (grass, trees, a few houses); chars NOT all alike, gentle slopes that merge with the water, no steep wall.
+  Each char has random slopes (outside run 40 - 180 m, shore run 1:18 .. 1:60), noise-warped shore, own top height (sand 0.4 - 1.4 m, green 1.6 - 3 m), 1 low sand shoal under water. Steepest cell slope 1:7 (thin chars only), 95 % gentler than 1:18.
+  Code per 4 m cell: -128 none, -100..0 = bed at code/100 x depth below water, 1..127 land 0.05 m. Green chars: `TreePlacement.charTree` (broadleaf, bamboo, banana, coconut, date, palmyra; denser on the high middle).
+- WATER TOOL: fine SDF is now a raster (even-odd scanline fill + scipy EDT in 512 blocks, error <= 2 m) so the 25 x 51 km Jamuna works; flow direction is computed on the 16 m grid. Expect a big BoguraWaterData.ts (Jamuna tiles); about 6 km of the Jamuna lies east of the DEM (ground is held flat there).
+- OVERPASSES (`tools/make_bogura_overpasses_kmz.py`): each Bridge polygon = one overpass (long axis, length). The 5 OSM-detected ones are kept unless a KMZ bridge is within 350 m (4 Matha replaced). 4 OSM ones stay (z = 38 km, 34.7 km, -33.6 km).
+  Check in game: tiny ones (16 m, 26 m, 30 m) get the full 8.5 m / 4 % ramp (212 m each side); 3 Matha Railgate = 553 m; Embankment polygons are NOT used yet (ramp length is still the global OV_GRADE).
+- EXTRAS (`tools/make_bogura_extras.py` -> `BoguraExtraData.ts`, added to BUILDING_PLACEMENTS in Placements.ts): 70 houses on green chars (tin, semi-pucca, mud hut, bamboo hut), EVCity mosque at Bogura Markaj Mosjid (polygon 31 x 62 m is smaller than the 48 x 52 m model: overhangs).

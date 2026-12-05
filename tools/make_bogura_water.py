@@ -137,19 +137,57 @@ def signed(P, xs, zs):
 
 fxs = gx0 + (np.arange(FX) + 0.5) * CELL
 fzs = gz0 + (np.arange(FZ) + 0.5) * CELL
+# 2026-12-05: RASTER signed distance (PIL polygon fill + scipy EDT, in 512-cell blocks). The old per-cell shapely distance cannot do a body as big
+# as the Jamuna (25 x 51 km box = 80 M cells). Accuracy: half a cell (2 m) at the water edge; exact distance beyond.
+from scipy.ndimage import distance_transform_edt
+BLK = 512
+MARG = int(math.ceil((REACH + 4) / CELL)) + 3
+LIM = REACH + 4
+
+def polys_of(P): return list(P.geoms) if hasattr(P, 'geoms') else [P]
+
+def raster_sd(P, i0, j0, i1, j1):
+    """signed distance (m, + inside) of the cells [i0,i1) x [j0,j1) to polygon P; -1000 farther than REACH + 4 outside"""
+    W, H = i1 - i0, j1 - j0
+    # even-odd scanline fill at the cell CENTRES (PIL's polygon draws the outline too and grows the mask by up to 1.4 cells)
+    JJ, XX = [], []
+    for q in polys_of(P):
+        for rc in [q.exterior.coords] + [h.coords for h in q.interiors]:
+            r = np.array([((x - gx0) / CELL - 0.5 - i0, (z - gz0) / CELL - 0.5 - j0) for x, z in rc])
+            xa, ya, xb, yb = r[:-1, 0], r[:-1, 1], r[1:, 0], r[1:, 1]
+            for k in np.nonzero(ya != yb)[0]:
+                lo, hi = (ya[k], yb[k]) if ya[k] < yb[k] else (yb[k], ya[k])
+                j = np.arange(max(0, int(math.ceil(lo))), min(H, int(math.ceil(hi))))     # centres j with lo <= j < hi
+                if len(j): JJ.append(j); XX.append(xa[k] + (j - ya[k]) * (xb[k] - xa[k]) / (yb[k] - ya[k]))
+    M = np.zeros((H, W), bool)
+    if JJ:
+        J = np.concatenate(JJ); X = np.concatenate(XX); o = np.lexsort((X, J)); J, X = J[o], X[o]
+        if len(J) % 2: J, X = J[:-1], X[:-1]
+        c1 = np.clip(np.ceil(X[0::2]), 0, W).astype(np.int64); c2 = np.clip(np.ceil(X[1::2]), 0, W).astype(np.int64); jr = J[0::2]
+        D = np.zeros((H, W + 1), np.int32); np.add.at(D, (jr, c1), 1); np.add.at(D, (jr, c2), -1)
+        M = np.cumsum(D, axis=1)[:, :W] > 0
+    out = np.full((H, W), -1000.0, np.float32)
+    for bj in range(0, H, BLK):
+        for bi in range(0, W, BLK):
+            ja, jb = max(0, bj - MARG), min(H, bj + BLK + MARG); ia, ib = max(0, bi - MARG), min(W, bi + BLK + MARG)
+            m = M[ja:jb, ia:ib]
+            if not m.any(): continue
+            if m.all(): sd = np.full(m.shape, 1000.0, np.float32)
+            else:
+                din = distance_transform_edt(m); dout = distance_transform_edt(~m)
+                sd = (np.where(m, din - 0.5, -(dout - 0.5)) * CELL).astype(np.float32)
+            sd[sd < -LIM] = -1000.0
+            out[bj:min(H, bj + BLK), bi:min(W, bi + BLK)] = sd[bj - ja:bj - ja + min(BLK, H - bj), bi - ia:bi - ia + min(BLK, W - bi)]
+    return out
+
 for bi, b in enumerate(bodies):
     P = b['poly']; x0, z0, x1, z1 = P.bounds
     i0 = max(0, int((x0 - 70 - gx0) / CELL)); i1 = min(FX, int((x1 + 70 - gx0) / CELL) + 1)
     j0 = max(0, int((z0 - 70 - gz0) / CELL)); j1 = min(FZ, int((z1 + 70 - gz0) / CELL) + 1)
-    XX, ZZ = np.meshgrid(fxs[i0:i1], fzs[j0:j1])
-    xs, zs = XX.ravel(), ZZ.ravel()
-    near = contains_xy(P.buffer(REACH + 4), xs, zs)
-    sd = np.full(xs.shape, -1000.0)
-    sd[near] = signed(P, xs[near], zs[near])
-    sd = sd.reshape(XX.shape).astype(np.float32)
+    sd = raster_sd(P, i0, j0, i1, j1)
     cur = SD[j0:j1, i0:i1]; better = sd > cur
     cur[better] = sd[better]; OWN[j0:j1, i0:i1][better] = bi
-    print('  sdf', b['name'], int(near.sum()), 'cells')
+    print('  sdf', b['name'], (j1 - j0) * (i1 - i0), 'cells')
 
 # ---------------------------------------------------------------- coarse fields per body (level, bank, depth, flow)
 def vnoise(lam, seed, X, Z):
@@ -198,17 +236,17 @@ for bi, b in enumerate(bodies):
     # flow (river): along the channel, downhill. Channel direction from the structure tensor of the inside mask.
     fx = np.zeros(X.shape); fz = np.zeros(X.shape)
     if K['speed'] > 0:
-        # fine window of this body
+        # window of this body, sampled at the coarse centres (big bodies like the Jamuna: no fine-grid filters). Sigmas are the same in metres (2 / 6 fine cells = 8 / 24 m)
         fi0, fi1 = int((i0 * CC) / CELL), int((i1 * CC) / CELL)
         fj0, fj1 = int((j0 * CC) / CELL), int((j1 * CC) / CELL)
-        m = ((SD[fj0:fj1, fi0:fi1] > 0) & (OWN[fj0:fj1, fi0:fi1] == bi)).astype(float)
-        ms = gaussian_filter(m, 2.0)
+        o_ = ratio // 2
+        m = ((SD[fj0:fj1, fi0:fi1][o_::ratio, o_::ratio] > 0) & (OWN[fj0:fj1, fi0:fi1][o_::ratio, o_::ratio] == bi)).astype(float)[:X.shape[0], :X.shape[1]]
+        if m.shape != X.shape: m = np.pad(m, ((0, X.shape[0] - m.shape[0]), (0, X.shape[1] - m.shape[1])))
+        ms = gaussian_filter(m, 2.0 / ratio)
         gzz, gxx = np.gradient(ms)
-        Jxx = gaussian_filter(gxx * gxx, 6.0); Jzz = gaussian_filter(gzz * gzz, 6.0); Jxz = gaussian_filter(gxx * gzz, 6.0)
+        Jxx = gaussian_filter(gxx * gxx, 6.0 / ratio); Jzz = gaussian_filter(gzz * gzz, 6.0 / ratio); Jxz = gaussian_filter(gxx * gzz, 6.0 / ratio)
         th = 0.5 * np.arctan2(2 * Jxz, Jxx - Jzz) + math.pi / 2     # channel direction (perp. to the dominant gradient)
         tx_, tz_ = np.cos(th), np.sin(th)
-        sub = slice(ratio // 2, None, ratio)
-        tx_ = tx_[sub, sub][:X.shape[0], :X.shape[1]]; tz_ = tz_[sub, sub][:X.shape[0], :X.shape[1]]
         # downhill reference from the very smooth level
         lg = gaussian_filter(np.where(den > 1e-3, gs, 0.0), 40.0 / 1.0)
         dz, dx = np.gradient(lg)

@@ -1,0 +1,13 @@
+OUR BOGURA - chars + KMZ overpasses + extras (2026-12-05)   Copy every file over the project (same paths).
+
+NEW tools:   tools/make_bogura_chars.py, make_bogura_overpasses_kmz.py, make_bogura_extras.py
+CHANGED:     tools/make_bogura_water.py (raster SDF so the Jamuna works), src/bogura/water/BoguraWater.ts, src/vegetation/TreePlacement.ts,
+             src/buildings/Placements.ts, HANDOFF_OURBOGURA_WATER.md
+GENERATED (already made from this KMZ, no need to run for a first look): BoguraCharData.ts, BoguraOverpassData.ts, BoguraExtraData.ts
+KMZ:         tools/water/Our_Bogura.kmz  -> DELETE tools/water/Waterbody.kmz (and any older Our_Bogura copy)
+
+NOTE: BoguraWaterData.ts is NOT in this zip. Run  python3 tools/make_bogura_water.py .  to add the Jamuna (big file, needs RAM ~3 GB), then
+      python3 tools/make_bogura_town.py .   then  npx tsc --noEmit
+Order if you change the KMZ: water -> chars -> overpasses_kmz -> extras -> town.
+
+NOT run here: tsc, make_bogura_water.py (shapely/pyproj missing in my sandbox; only its raster SDF part was tested), the game.

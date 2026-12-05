@@ -790,7 +790,7 @@ export class TreePlacer {
     const chance = rng(), jx = rng(), jz = rng(), u = rng(), sc = rng(), yaw = rng(), tint = rng();
     const x = ox + (i + jx) * cell, z = oz + (j + jz) * cell;
     const hl = boguraGreenCharLand(x, z);
-    if (hl < 0) return null;
+    if (hl < 0 || onHouse(x, z, 3) || townBuiltAt(x, z, 2)) return null;
     if (chance > 0.18 + 0.5 * Math.min(1, hl / 1.6)) return null;
     const s = this.sample;
     this.gen.sample(x, z, s);

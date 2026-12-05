@@ -22,6 +22,7 @@ export interface BuildingPlacement {
 
 import { DRAWN_FILL_PLACEMENTS } from './PlacementsResidential';
 import { BOGURA_LANDMARKS } from '../bogura/town/BoguraTownData'; // OUR BOGURA: EVCity landmark buildings at real Bogura spots
+import { BOGURA_EXTRA_LANDMARKS } from '../bogura/town/BoguraExtraData'; // OUR BOGURA: KMZ extras (houses on green chars, Bogura Markaj Mosjid)
 import { ALL_PLOT_BUILDINGS, PLOT_HAND_REPLACES } from './CityPlotsAll'; // city plot buildings + the plots drawn in Plot.shp (PlacementsShpPlots.ts)
 
 const HAND_PLACEMENTS: readonly BuildingPlacement[] = [
@@ -82,7 +83,7 @@ const HAND_PLACEMENTS: readonly BuildingPlacement[] = [
 ];
 
 /** The hand placed buildings + (STEP 3, Config.city.plots) the buildings that stand in the city plots; the old hospital that the plot hospital replaces is dropped. */
-export const BUILDING_PLACEMENTS: readonly BuildingPlacement[] = Config.bogura.enabled ? BOGURA_LANDMARKS : ALL_PLOT_BUILDINGS.length === 0
+export const BUILDING_PLACEMENTS: readonly BuildingPlacement[] = Config.bogura.enabled ? [...BOGURA_LANDMARKS, ...BOGURA_EXTRA_LANDMARKS] : ALL_PLOT_BUILDINGS.length === 0
   ? HAND_PLACEMENTS
   : [...HAND_PLACEMENTS.filter((p) => !PLOT_HAND_REPLACES.some((r) => p.id === r.id && p.x === r.x && p.z === r.z)), ...ALL_PLOT_BUILDINGS];
 
