@@ -1,0 +1,133 @@
+/**
+ * OUR BOGURA WATER (rivers, ponds) from KMZ / KML (tools/make_bogura_water.py -> BoguraWaterData.ts). Pure functions, the same in every
+ * worker, chunk and collider. Game grid: x = UTM45N easting - 739786, z = 2750212 - northing.
+ *
+ * Per place: sd = signed distance to the water edge (+ inside), level = water surface (m above sea), bank = how high the ground stands above
+ * the water, depth = how deep the water is, (fx, fz) = flow (m/s).
+ * Profile (applyWater): inside the bed goes down 1:2.5 (smoothstep) to `depth`; outside the bank rises 1:3 (smoothstep) to the natural ground.
+ *   river: bank 8 - 15 m, depth 5 - 10 m.   pond: bank 2 - 3 m, depth 2 - 4 m.   (Roktim 2026-12-05; numbers live in the tool)
+ */
+import { WATER_BANK_B64, WATER_DEPTH_B64, WATER_FLOW_B64, WATER_LVL_B64, WATER_META, WATER_SDF_B64, WATER_TILES } from './BoguraWaterData';
+
+function decode(b64: string): Uint8Array {
+  const s = atob(b64);
+  const a = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+  return a;
+}
+
+const N = WATER_META.n; // SDF cells per tile side (4 m)
+const CN = WATER_META.cn; // coarse cells per tile side (16 m)
+const CELL = WATER_META.cell;
+const CC = WATER_META.ccell;
+const TILE = WATER_META.tile;
+const QS = WATER_META.qs;
+const SDF = new Int8Array(decode(WATER_SDF_B64).buffer);
+const LVL = new Uint16Array(decode(WATER_LVL_B64).buffer);
+const BANK = decode(WATER_BANK_B64);
+const DEPTH = decode(WATER_DEPTH_B64);
+const FLOW = new Int8Array(decode(WATER_FLOW_B64).buffer);
+
+const INDEX = new Map<number, number>();
+for (let k = 0; k < WATER_TILES.length / 2; k++) INDEX.set((WATER_TILES[2 * k] + 4096) * 8192 + (WATER_TILES[2 * k + 1] + 4096), k);
+const tileKey = (tx: number, tz: number): number => (tx + 4096) * 8192 + (tz + 4096);
+
+/** How far from the water edge the bank can reach (m, largest bank 15 m x 3 + margin): beyond it nothing changes. */
+export const WATER_REACH = 50;
+
+export interface WaterHit {
+  /** signed distance to the water edge, m (+ inside the water) */
+  sd: number;
+  /** water surface height, m above sea */
+  level: number;
+  /** ground height above the water at the edge, m */
+  bank: number;
+  /** water depth, m */
+  depth: number;
+  fx: number;
+  fz: number;
+}
+
+export function makeWaterHit(): WaterHit {
+  return { sd: 0, level: 0, bank: 0, depth: 0, fx: 0, fz: 0 };
+}
+
+const SDF_FAR = -127 * QS;
+
+/** Fine SDF value of global cell (i, j); a tile that is not stored is far from water. */
+function sdfCell(i: number, j: number): number {
+  const ti = Math.floor(i / N), tj = Math.floor(j / N);
+  const k = INDEX.get(tileKey(ti, tj));
+  if (k === undefined) return SDF_FAR;
+  return SDF[k * N * N + (j - tj * N) * N + (i - ti * N)] * QS;
+}
+
+/**
+ * Is there water influence at (x, z)? Fills `o` and returns true when the point is inside the water or within the bank reach of it.
+ * Far from water: one hash lookup and false.
+ */
+export function boguraWaterAt(x: number, z: number, o: WaterHit): boolean {
+  const tx = Math.floor(x / TILE), tz = Math.floor(z / TILE);
+  const kt = INDEX.get(tileKey(tx, tz));
+  if (kt === undefined) return false;
+  // SDF, bilinear between the 4 m cell centres
+  const u = x / CELL - 0.5, v = z / CELL - 0.5;
+  const i0 = Math.floor(u), j0 = Math.floor(v), fu = u - i0, fv = v - j0;
+  const a = sdfCell(i0, j0), b = sdfCell(i0 + 1, j0), c = sdfCell(i0, j0 + 1), d = sdfCell(i0 + 1, j0 + 1);
+  const sd = (a + (b - a) * fu) * (1 - fv) + (c + (d - c) * fu) * fv;
+  if (sd < -WATER_REACH) return false;
+  // coarse fields, bilinear between the 16 m cell centres (a tile that is not stored: the cell of this tile)
+  const cu = x / CC - 0.5, cv = z / CC - 0.5;
+  const ci = Math.floor(cu), cj = Math.floor(cv), gu = cu - ci, gv = cv - cj;
+  let lv = 0, bk = 0, dp = 0, fx = 0, fz = 0;
+  for (let q = 0; q < 4; q++) {
+    const di = q & 1, dj = q >> 1;
+    const wgt = (di ? gu : 1 - gu) * (dj ? gv : 1 - gv);
+    if (wgt === 0) continue;
+    let gi = ci + di, gj = cj + dj;
+    let ti = Math.floor(gi / CN), tj = Math.floor(gj / CN);
+    let k = INDEX.get(tileKey(ti, tj));
+    if (k === undefined) { // clamp into this point's own tile
+      ti = tx; tj = tz; k = kt;
+      gi = Math.min(tx * CN + CN - 1, Math.max(tx * CN, gi));
+      gj = Math.min(tz * CN + CN - 1, Math.max(tz * CN, gj));
+    }
+    const o2 = k * CN * CN + (gj - tj * CN) * CN + (gi - ti * CN);
+    lv += LVL[o2] * wgt; bk += BANK[o2] * wgt; dp += DEPTH[o2] * wgt;
+    fx += FLOW[2 * o2] * wgt; fz += FLOW[2 * o2 + 1] * wgt;
+  }
+  o.sd = sd;
+  o.level = lv * 0.01;
+  o.bank = bk * 0.1;
+  o.depth = dp * 0.1;
+  o.fx = fx * 0.02;
+  o.fz = fz * 0.02;
+  if (sd < 0 && -sd > o.bank * 3 + 3) return false;
+  return true;
+}
+
+const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+
+/** Bed slope inside the water: the bed reaches the full depth at INNER x depth metres from the edge (1:2.5). */
+const INNER = 2.5;
+/** Bank slope: the ground meets the natural ground at OUTER x bank height metres from the edge (1:3). */
+const OUTER = 3;
+/** Water level is given where the ground is this close to the edge (m): the mesh needs a level next to the shore. */
+const LEVEL_MARGIN = 3;
+
+/**
+ * Cut the water into the natural ground height `g`. Returns the new ground height; `res.water` (NaN = none) and `res.fx/fz` are the water
+ * surface and flow for TerrainGenerator.
+ */
+export function waterGround(g: number, w: WaterHit, res: { water: number; fx: number; fz: number }): number {
+  if (w.sd >= 0) {
+    const t = Math.min(1, w.sd / Math.max(1, w.depth * INNER));
+    res.water = w.level; res.fx = w.fx; res.fz = w.fz;
+    return w.level - w.depth * smooth(t);
+  }
+  const s = -w.sd, run = Math.max(1, w.bank * OUTER);
+  if (s < LEVEL_MARGIN) { res.water = w.level; res.fx = w.fx; res.fz = w.fz; } else res.water = NaN;
+  if (s >= run) return g;
+  const span = Math.max(g - w.level, 0.5);
+  return w.level + span * smooth(s / run);
+}

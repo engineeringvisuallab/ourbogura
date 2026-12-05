@@ -31,7 +31,11 @@ r = read('bogura/BoguraRailData.ts')
 RAIL = json.loads(re.search(r'RAIL_LINES[^=]*= (\[.*?\]);\n', r, re.S).group(1))
 t = read('bogura/BoguraTerrainData.ts')
 AUX = json.loads(re.sub(r'(\w+):', r'"\1":', re.search(r'AUX_GRID = (\{.*?\})', t).group(1)))
-RIV = base64.b64decode(re.search(r'RIVER_B64 = "([^"]*)"', t).group(1))
+W = read('bogura/water/BoguraWaterData.ts')
+WM = json.loads(re.search(r'WATER_META = (\{.*?\})', W).group(1))
+WT = json.loads(re.search(r'WATER_TILES: readonly number\[\] = (\[.*?\]);', W).group(1))
+WSDF = base64.b64decode(re.search(r'WATER_SDF_B64 = "([^"]*)"', W).group(1))
+WIDX = {(WT[2 * k], WT[2 * k + 1]): k for k in range(len(WT) // 2)}
 a = read('bogura/BoguraAdminData.ts')
 UNIONS = json.loads(re.search(r'UNION_REGIONS[^=]*= (\{.*?\});\n', a, re.S).group(1))
 AREAS = json.loads(re.search(r'AREAS: AreaSpec\[\] = (\[.*\]);', read('bogura/areas/AreaData.ts'), re.S).group(1))
@@ -44,8 +48,16 @@ def place(name):
     return (float(m.group(1)), -float(m.group(2))) if m else None
 
 def river(x, z):
-    i = int((x - AUX['x0']) / AUX['cell']); j = int((z - AUX['z0']) / AUX['cell'])
-    return RIV[j * AUX['cols'] + i] / 255 if 0 <= i < AUX['cols'] and 0 <= j < AUX['rows'] else 0
+    """1 on water (river / pond from KMZ) and on its bank slope up to WATER_MARGIN m from the water edge (buildings stay clear), else 0"""
+    n = int(WM['n']); tile = WM['tile']; cell = WM['cell']
+    tx, tz = math.floor(x / tile), math.floor(z / tile)
+    k = WIDX.get((tx, tz))
+    if k is None: return 0.0
+    i = min(n - 1, int((x - tx * tile) / cell)); j = min(n - 1, int((z - tz * tile) / cell))
+    sd = int.from_bytes(WSDF[k * n * n + j * n + i:k * n * n + j * n + i + 1], 'little', signed=True) * WM['qs']
+    return 1.0 if sd > -WATER_MARGIN else 0.0
+
+WATER_MARGIN = 30.0   # m from the water edge (river bank 8-15 m high slopes ~ 24-45 m, pond bank 6-9 m)
 
 # Paurashava polygons (delta coded like BoguraAdmin.Regions)
 PAURA = []

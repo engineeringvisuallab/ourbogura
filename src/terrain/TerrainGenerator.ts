@@ -28,7 +28,8 @@ import { FILL_PLACEMENTS } from '../buildings/PlacementsFill';
 import { BigWater } from './BigWater';
 import { RiverReconnect } from './RiverReconnect';
 import { CENTRE_ROADS } from '../roads/debug/RoadCentreData';
-import { boguraDem, boguraRiver } from '../bogura/BoguraTerrain';
+import { boguraDem } from '../bogura/BoguraTerrain';
+import { boguraWaterAt, makeWaterHit, waterGround } from '../bogura/water/BoguraWater';
 import { areaPad, satmathaPad } from '../bogura/areas/BoguraAreas';
 import { roadSurfaceAt } from '../bogura/RoadLift';
 import { HOUSING_STREETS } from '../roads/debug/HousingStreetData';
@@ -100,6 +101,9 @@ export class TerrainGenerator {
   /** FLAT RESIDENTIAL STEP 2: the 6 flat residential zones are levelled (ResidentialFlat.ts). Applied in sample() after the natural ground and before the road earthworks; roads / rail are planned on natural ground and are not changed. */
   readonly residentialFlat = new ResidentialFlat((x, z, o) => { this.rivers.edgeDistance(x, z, o); this.lakes.edgeDistance(x, z, BANK_REACH, o); });
   private scratch: TerrainSample = { h: 0, water: NaN, fx: 0, fz: 0 };
+  /** OUR BOGURA water lookup scratch (one generator per thread, sampleNatural never re-enters) */
+  private wHit = makeWaterHit();
+  private wRes = { water: NaN, fx: 0, fz: 0 };
   /** BIG WATER (2026-11-30): wider rivers + the middle hill lake, a LATE layer applied at the very end of sample() (src/terrain/BigWater.ts, Config.terrain.bigWater). */
   readonly bigWater: BigWater;
   /** RIVER STEP R2b: re-cuts the main river through the level pads that buried it (src/terrain/RiverReconnect.ts, Config.terrain.river.reconnect). */
@@ -436,13 +440,13 @@ export class TerrainGenerator {
     out.fx = 0;
     out.fz = 0;
     if (Config.bogura.enabled) {
-      // OUR BOGURA: the big rivers (Jamuna, Bangali) from the coverage raster: the bed is cut below the bank, the water stands 1 m below the bank
-      const c = boguraRiver(x, z);
-      if (c > 0.2) {
-        const bank = out.h;
-        const k = smoothstep(0.2, 0.75, c);
-        out.h = bank - 0.6 - 5.5 * k;
-        if (c > 0.3) out.water = bank - 1.0;
+      // OUR BOGURA WATER: rivers and ponds from the KMZ / KML polygons (tools/make_bogura_water.py, src/bogura/water): the bed is cut below the
+      // water, the banks slope up to the natural ground (river bank 8-15 m, 5-10 m deep; pond bank 2-3 m, 2-4 m deep)
+      if (boguraWaterAt(x, z, this.wHit)) {
+        out.h = waterGround(out.h, this.wHit, this.wRes);
+        out.water = this.wRes.water;
+        out.fx = this.wRes.fx;
+        out.fz = this.wRes.fz;
       }
       return;
     }

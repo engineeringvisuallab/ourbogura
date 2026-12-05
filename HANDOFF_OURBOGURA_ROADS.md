@@ -1,6 +1,7 @@
 # HANDOFF: OUR BOGURA REAL ROADS (2026-12-04)
 
 Language: English. Update this file when a road rule changes. Roktim writes in Banglish; his own words are quoted.
+Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefile river is gone.
 
 ## Pipeline (run in this order)
 1. `python3 tools/make_bogura_highway.py <osm-orig> <osm-new> src/bogura/BoguraAdminData.ts`: highway carriageways, service lanes, bazar flyovers.

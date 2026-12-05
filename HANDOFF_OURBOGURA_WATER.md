@@ -1,0 +1,39 @@
+# HANDOFF: OUR BOGURA WATER (rivers, ponds) FROM KMZ / KML (2026-12-05)
+
+Language: English. Update this file when a water rule changes. Roktim writes in Banglish; his own words are quoted.
+
+## What changed (Roktim 2026-12-05)
+- The old river (Jamuna / Bangali, from a shapefile raster `Major_River`, not at the real place) is REMOVED completely:
+  `RIVER_B64` is gone from `src/bogura/BoguraTerrainData.ts`, `boguraRiver()` is gone from `src/bogura/BoguraTerrain.ts`,
+  `tools/make_bogura_terrain.py` and `tools/make_bogura_town.py` do not use it any more.
+- Rivers and ponds now come ONLY from KMZ / KML polygons ("pore aro river add korle only kmz/kml dilei hoy").
+  First file: `tools/water/Waterbody.kmz` = Korotoa River (1 polygon, 2469 points, about 1 km2) + 5 small ponds (Untitled Polygon).
+  The Korotoa polygon is only a part of the river for now ("olpo"): more will be added later.
+
+## How to add more water (the only steps)
+1. Put the KMZ / KML in `tools/water/` (any number of files, polygons; holes = islands).
+2. `python3 tools/make_bogura_water.py <ourbogura folder>` -> `src/bogura/water/BoguraWaterData.ts`  (needs numpy scipy shapely pyproj).
+3. `python3 tools/make_bogura_town.py <ourbogura folder>` -> buildings keep 30 m clear of water (BoguraTownData.ts changes only where water is).
+4. `npx tsc --noEmit`, look in the game. Nothing else.
+Kind of a polygon (rules in the tool, `KINDS` / `RIVER_AREA`): name has river / nodi / khal / canal, or area > 150000 m2 -> river; else pond.
+Force it with a name prefix: `river: Karatoya` or `pond: Shimabari pukur`.
+
+## Profile (Roktim's numbers; change them in `tools/make_bogura_water.py` RIVER / POND and run again)
+- RIVER: the ground stands 8 - 15 m above the water (bank), the water is 5 - 10 m deep. Both vary slowly along the river (noise, 900 m).
+- POND: bank 2 - 3 m, depth 2 - 4 m, one fixed value per pond, corners rounded (10 m).
+- The polygon is the WATER EDGE. Inside: the bed goes down 1:2.5 (smoothstep) to the depth. Outside: the bank rises 1:3 (smoothstep) to the natural ground.
+- Water surface = the ground in a 20 - 150 m ring round the water, smoothed 350 m along the river (so it runs gently downhill), minus the bank height.
+  Where the real ground is low (the south), the river bed goes below sea level (level 2 - 9 m, bed about -2 - 3 m). That is the result of 8 - 15 m banks.
+- Flow: along the channel, downhill, 0.8 m/s (river); ponds still.
+
+## Code
+- `src/bogura/water/BoguraWater.ts`: `boguraWaterAt(x, z, hit)` (pure, worker safe; far from water = one hash lookup) and `waterGround(g, hit, res)`.
+- `src/bogura/water/BoguraWaterData.ts` (generated): SDF 4 m in 256 m tiles (only tiles near water), coarse 16 m level / bank / depth / flow.
+- `TerrainGenerator.sampleNatural` (Bogura branch): calls both. Roads, pads and buildings are planned after it, as before with the old river.
+
+## Open / check in the game
+- Roads that cross the river WITHOUT an OSM bridge line get an embankment over the water (roadSurfaceAt fills it); check every crossing (N5 etc.).
+  OSM bridge lines get no embankment, so the river passes under them; the bridge is at ground level, so the river valley under it is 8 - 15 m deep.
+- Railway crossing: not checked.
+- Banani Bypass Mor pad blend zone comes within 25 m of the river bank: check.
+- Land layer (satellite colours, `skip` polygons in `make_bogura_land.py`) is not changed.

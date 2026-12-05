@@ -1,9 +1,8 @@
 /**
- * OUR BOGURA terrain: the real ground of Bogura district (Copernicus GLO-90, 125 m), the big rivers (Jamuna, Bangali: Major_River, 250 m)
- * and the district boundary (signed distance, 250 m). Data: BoguraTerrainData.ts (tools/make_bogura_terrain.py). Pure functions, the same in
+ * OUR BOGURA terrain: the real ground of Bogura district (Copernicus GLO-90, 125 m) and the district boundary (signed distance, 250 m). Data: BoguraTerrainData.ts (tools/make_bogura_terrain.py). Pure functions (water: src/bogura/water), the same in
  * every worker, chunk and collider. Game grid: x = UTM45N easting - 740000, z = 2746000 - northing.
  */
-import { AUX_GRID, DEM_B64, DEM_GRID, RIVER_B64, SDF_B64 } from './BoguraTerrainData';
+import { AUX_GRID, DEM_B64, DEM_GRID, SDF_B64 } from './BoguraTerrainData';
 
 function decode(b64: string): Uint8Array {
   const s = atob(b64);
@@ -13,7 +12,6 @@ function decode(b64: string): Uint8Array {
 }
 
 const DEM = decode(DEM_B64);
-const RIV = decode(RIVER_B64);
 const SDF = decode(SDF_B64);
 
 function bil(d: Uint8Array, g: { x0: number; z0: number; cell: number; cols: number; rows: number }, x: number, z: number): number {
@@ -48,11 +46,6 @@ export function boguraDem(x: number, z: number): number {
     r += b[k] * (a[0] * demAt(i - 1, jj) + a[1] * demAt(i, jj) + a[2] * demAt(i + 1, jj) + a[3] * demAt(i + 2, jj));
   }
   return r;
-}
-
-/** 0..1 big-river water coverage. */
-export function boguraRiver(x: number, z: number): number {
-  return bil(RIV, AUX_GRID, x, z) / 255;
 }
 
 /** Metres inside (+) / outside (-) the Bogura district boundary (about 50 m accurate, saturates at +-2.5 km). */
