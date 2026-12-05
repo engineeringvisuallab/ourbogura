@@ -220,50 +220,20 @@ function snapToLocal(all: OsmLine[], ends: { line: OsmLine; end: number }[]): vo
 }
 
 /**
- * AUTOMATIC WATER BRIDGES (Roktim 2026-12-05): every road that crosses a river (KMZ water) gets a bridge, no earth fill over the water.
- * The line is cut: dry piece | bridge piece (from PAD m before the first wet point to PAD m after the last) | dry piece. The bridge piece is a normal
- * `bridge` line (no embankment, deck at its ends' level) plus `wb`, which OsmRoadLayer draws as a real bridge.
+ * WATER BRIDGES (Roktim 2026-12-05): where a road really crosses the river (an OSM bridge line near the KMZ water) ONE real bridge is placed
+ * (OsmRoadLayer.drawWaterBridges). No rule turns ordinary roads into bridges any more: only these real OSM bridge lines are marked `wb`.
  */
 const WB_STEP = 6;
-const WB_PAD = 18;
-function splitWaterBridges(all: OsmLine[]): OsmLine[] {
+function markWaterBridges(all: OsmLine[]): OsmLine[] {
   const hit = makeWaterHit();
-  const out: OsmLine[] = [];
-  for (const L of all) {
-    if (L.bridge || L.fly || L.sl || L.c === 3 || L.p.length < 4) { out.push(L); continue; }
-    // densify
-    const xs: number[] = [], zs: number[] = [], seg: number[] = [];
+  return all.map((L) => {
+    if (!L.bridge || L.fly || L.sl || L.real) return L;
     for (let k = 0; k + 3 < L.p.length; k += 2) {
-      const ax = L.p[k], az = L.p[k + 1], bx = L.p[k + 2], bz = L.p[k + 3];
-      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / WB_STEP));
-      for (let s = 0; s < n; s++) { xs.push(ax + ((bx - ax) * s) / n); zs.push(az + ((bz - az) * s) / n); seg.push(k); }
+      const n = Math.max(1, Math.ceil(Math.hypot(L.p[k + 2] - L.p[k], L.p[k + 3] - L.p[k + 1]) / WB_STEP));
+      for (let s = 0; s <= n; s++) if (boguraWaterAt(L.p[k] + ((L.p[k + 2] - L.p[k]) * s) / n, L.p[k + 1] + ((L.p[k + 3] - L.p[k + 1]) * s) / n, hit)) return { ...L, wb: true };
     }
-    xs.push(L.p[L.p.length - 2]); zs.push(L.p[L.p.length - 1]); seg.push(L.p.length - 4);
-    const m = xs.length;
-    const wet = new Uint8Array(m);
-    let any = false;
-    for (let k = 0; k < m; k++) if (boguraWaterAt(xs[k], zs[k], hit) && hit.sd > -1.5) { wet[k] = 1; any = true; }
-    if (!any) { out.push(L); continue; }
-    // grow each wet run by PAD m, merge runs closer than 2 x PAD
-    const padN = Math.ceil(WB_PAD / WB_STEP);
-    const br = new Uint8Array(m);
-    for (let k = 0; k < m; k++) if (wet[k]) for (let q = Math.max(0, k - padN); q <= Math.min(m - 1, k + padN); q++) br[q] = 1;
-    let k = 0;
-    const emit = (a: number, b: number, isBr: boolean): void => {
-      if (b <= a) return;
-      const p = new Float64Array((b - a + 1) * 2);
-      for (let q = a; q <= b; q++) { p[(q - a) * 2] = xs[q]; p[(q - a) * 2 + 1] = zs[q]; }
-      out.push({ ...L, p, bridge: isBr, wb: isBr ? true : undefined });
-    };
-    while (k < m) {
-      let e = k;
-      while (e + 1 < m && br[e + 1] === br[k]) e++;
-      // pieces share their end vertex with the next piece
-      emit(k, Math.min(m - 1, e + 1), br[k] === 1);
-      k = e + 1;
-    }
-  }
-  return out;
+    return L;
+  });
 }
 
 function buildTile(i: number, j: number, raw: RawTile): OsmTile {
@@ -303,7 +273,7 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     all.push({ c, h, w: R.w, bridge: false, name: null, p: Float64Array.from(R.p), surf: R.surf, town: townAt(R.p[m], R.p[m + 1]) });
   }
   const cutEnds = dropDuplicates(all);
-  const split = splitWaterBridges(all);
+  const split = markWaterBridges(all);
   all.length = 0;
   for (const q of split) all.push(q);
   joinLocalRoads(all);

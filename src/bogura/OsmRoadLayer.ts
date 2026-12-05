@@ -393,8 +393,9 @@ export class OsmRoadLayer {
     const pr: Props = { kerb: [], kerbCol: [], post: [], rails: new Builder(), walls: [], st: new Builder(), deck: [], deckIdx: [], boxes: [] };
     // draw order: small roads first, main roads on top (same height, later = drawn over by polygon order within one mesh)
     const lines = [...t.lines].sort((a, c) => c.c - a.c);
-    this.planWaterBridges(lines);
+    const wbs = this.planWaterBridges(lines);
     for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb, pr);
+    this.drawWaterBridges(b, pr, wbs);
     if (Math.floor(SATMATHA.x / OSM_TILE) === t.i && Math.floor(SATMATHA.z / OSM_TILE) === t.j) this.satmatha(pr);
     const mesh = new THREE.Mesh(b.geometry(), this.mat);
     this.addProps(mesh, pr);
@@ -420,10 +421,10 @@ export class OsmRoadLayer {
    * Water bridges: the OSM bridge is cut in several pieces. Pieces that touch (ends within 1.5 m) form one bridge; its deck is FLAT at the
    * highest ground of its points that are outside the river bank (so the bank slope never buries it, and the pieces always join).
    */
-  private planWaterBridges(lines: OsmLine[]): void {
+  private planWaterBridges(lines: OsmLine[]): { lines: OsmLine[]; level: number }[] {
     this.wbLevel.clear();
     const w = lines.filter((l) => l.wb);
-    if (!w.length) return;
+    if (!w.length) return [];
     const par = w.map((_, i) => i);
     const find = (i: number): number => { while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; };
     const ends = (l: OsmLine): number[] => [l.p[0], l.p[1], l.p[l.p.length - 2], l.p[l.p.length - 1]];
@@ -448,7 +449,33 @@ export class OsmRoadLayer {
       const e = ends(w[i]);
       fallback.set(r, Math.max(fallback.get(r) ?? -Infinity, this.ground(e[0], e[1]) + LIFT, this.ground(e[2], e[3]) + LIFT));
     }
-    for (let i = 0; i < w.length; i++) { const r = find(i); this.wbLevel.set(w[i], (best.get(r) ?? fallback.get(r)) as number); }
+    const groups = new Map<number, OsmLine[]>();
+    for (let i = 0; i < w.length; i++) { const r = find(i); this.wbLevel.set(w[i], (best.get(r) ?? fallback.get(r)) as number); const g = groups.get(r); if (g) g.push(w[i]); else groups.set(r, [w[i]]); }
+    return [...groups.entries()].map(([r, ls]) => ({ lines: ls, level: (best.get(r) ?? fallback.get(r)) as number }));
+  }
+
+  /** ONE real bridge per crossing: a straight deck between the two farthest ends of the OSM pieces, asphalt + lane lines, then the structure (waterBridge). */
+  private drawWaterBridges(b: Builder, pr: Props, list: { lines: OsmLine[]; level: number }[]): void {
+    for (const { lines, level } of list) {
+      const v: number[] = [];
+      let wMax = 3.5;
+      for (const L of lines) { wMax = Math.max(wMax, L.w); for (let k = 0; k < L.p.length; k += 2) v.push(L.p[k], L.p[k + 1]); }
+      let ia = 0, ib = 0, bd = -1;
+      for (let i = 0; i < v.length; i += 2) for (let j = i + 2; j < v.length; j += 2) { const d = Math.hypot(v[i] - v[j], v[i + 1] - v[j + 1]); if (d > bd) { bd = d; ia = i; ib = j; } }
+      if (bd < 8) continue;
+      const ax = v[ia], az = v[ia + 1], bx = v[ib], bz = v[ib + 1];
+      const n = Math.max(2, Math.ceil(bd / 8));
+      const pts: number[] = [];
+      for (let k = 0; k <= n; k++) pts.push(ax + ((bx - ax) * k) / n, level, az + ((bz - az) * k) / n);
+      const hw = wMax / 2;
+      b.ribbon(pts, hw, 0, ASPH_MAIN, 0.02);
+      if (wMax >= 5) {
+        b.ribbon(pts, 0.07, hw - 0.3, WHITE, 0.03);
+        b.ribbon(pts, 0.07, -(hw - 0.3), WHITE, 0.03);
+        b.ribbon(pts, 0.07, 0, WHITE, 0.03, 6);
+      }
+      this.waterBridge(lines[0], pts, hw, pr);
+    }
   }
 
   /** Kerb blocks (instanced, painted), guardrail posts (instanced) and rails (one mesh) as children of the tile mesh. */
@@ -522,6 +549,7 @@ export class OsmRoadLayer {
   }
 
   private line(b: Builder, L: OsmLine, p: number[], bb: Builder, pr: Props, given?: number[]): void {
+    if (L.wb) return; // a real water bridge: drawn once per bridge by drawWaterBridges (all its OSM pieces together)
     if (given) {
       if (given.length >= 6) this.surface(b, L, given, bb, pr);
       return;

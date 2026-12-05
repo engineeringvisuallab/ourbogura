@@ -49,3 +49,9 @@ Force it with a name prefix: `river: Karatoya` or `pond: Shimabari pukur`.
 - RAILWAY over a river: `RailTrackLayer` where the bed is > 2.6 m above the ground: Warren steel truss (chords, posts, diagonals, cross struts, deck plate) on concrete piers.
 - COLOUR LAYER: the satellite-colour ground drape of the land layer is OFF (`GROUND_DRAPE = false` in `LandLayer.ts`). Houses / trees / local roads of the land layer stay.
 - Check in the game: bridge deck height vs the road next to it (a step?), pier look in the water, truss clearance for trains, frame rate in the finer chunks.
+
+
+## 2026-12-05 (3): bridges = real crossings only (Roktim)
+- No rule turns ordinary roads into bridges any more. Only the real OSM bridge lines near water are marked `wb` (`OsmRoads.markWaterBridges`).
+- `OsmRoadLayer.drawWaterBridges`: ONE bridge per crossing (all touching OSM pieces together): straight flat deck between the two farthest ends, own asphalt + lane lines, then `waterBridge` (red-white railings, lamps, piers, abutments). The plain OSM pieces of that bridge are not drawn (`line()` returns for `wb`).
+- Deck level = highest natural ground beside the bank (`planWaterBridges`). Fixed: water mesh index overflow with 256-vert chunks (`buildWater` now Uint32).
