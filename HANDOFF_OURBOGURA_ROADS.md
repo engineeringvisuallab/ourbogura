@@ -106,3 +106,8 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - APPROACH WALLS (`OsmRoadLayer.approachWalls`): RHD panel joints (dark thin lines, vertical every ~1.5 m, horizontal every 1.5 m) and a coping lip on top of the parapet. Colliders unchanged.
 - `npm ci` + `npx tsc --noEmit` is clean. NOT looked at in the game (no browser here): check an overpass from the road below (girders, piers, clearance 8.5 - 1.6 m), from the deck (railing, median barrier,
   poles) and the walls; check the frame rate near the highway.
+
+## 2026-12-06 Dhaka - Bogura Highway extended (Roktim: new KMZ Dhaka_Bogura_Highway_1.kmz; "nator bogura highway and naogaon bogura highway ogula remove korci ogula rakho" = those two stay removed, only this line is built)
+- `tools/highway/Dhaka_Bogura_Highway.kmz` is now the new file (a longer version of the first one, same start at Chandaikona (14590, 33941)); the new end is (2188, 7321), near Majhira bazar. 31.4 km, 480 KMZ points, min radius about 180 m.
+  `python3 tools/make_bogura_highway_kmz.py` was run again (replaces its own earlier output). 3 overpasses lie on it (6 carriageway bridge pieces).
+- Still removed and NOT in any KMZ yet: Natore - Bogura highway, Naogaon - Bogura highway, Rangpur / Joypurhat and every other highway. Roktim adds them one KMZ at a time (put the file in tools/highway/, add its name to NAMES in the tool).
