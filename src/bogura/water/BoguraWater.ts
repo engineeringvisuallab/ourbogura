@@ -8,7 +8,7 @@
  *   river: bank 4 - 8 m, depth 5 - 10 m.   pond: bank 2 - 3 m, depth 2 - 4 m.   (Roktim 2026-12-05; numbers live in the tool)
  */
 import { CHAR_B64, CHAR_GREEN_B64, CHAR_META, CHAR_TILES } from './BoguraCharData';
-import { WATER_BANK_B64, WATER_DEPTH_B64, WATER_FLOW_B64, WATER_LVL_B64, WATER_META, WATER_SDF_B64, WATER_TILES } from './BoguraWaterData';
+import { WATER_BANK_B64, WATER_DEEP, WATER_DEPTH_B64, WATER_FLOW_B64, WATER_LVL_B64, WATER_META, WATER_SDF_B64, WATER_TILES } from './BoguraWaterData';
 
 function decode(b64: string): Uint8Array {
   const s = atob(b64);
@@ -29,6 +29,13 @@ const BANK = decode(WATER_BANK_B64);
 const DEPTH = decode(WATER_DEPTH_B64);
 const FLOW = new Int8Array(decode(WATER_FLOW_B64).buffer);
 
+// SDF is stored only for tiles that are not deep inside big water (Jamuna): SDF_OFF[k] = tile number in the SDF array, -1 = deep (every cell 127)
+const SDF_OFF = new Int32Array(WATER_TILES.length / 2);
+{
+  const deepSet = new Set<number>(WATER_DEEP);
+  let c = 0;
+  for (let k = 0; k < SDF_OFF.length; k++) SDF_OFF[k] = deepSet.has(k) ? -1 : c++;
+}
 const INDEX = new Map<number, number>();
 for (let k = 0; k < WATER_TILES.length / 2; k++) INDEX.set((WATER_TILES[2 * k] + 4096) * 8192 + (WATER_TILES[2 * k + 1] + 4096), k);
 const tileKey = (tx: number, tz: number): number => (tx + 4096) * 8192 + (tz + 4096);
@@ -63,7 +70,9 @@ function sdfCell(i: number, j: number): number {
   const ti = Math.floor(i / N), tj = Math.floor(j / N);
   const k = INDEX.get(tileKey(ti, tj));
   if (k === undefined) return SDF_FAR;
-  return SDF[k * N * N + (j - tj * N) * N + (i - ti * N)] * QS;
+  const so = SDF_OFF[k];
+  if (so < 0) return 127 * QS; // deep inside the water
+  return SDF[so * N * N + (j - tj * N) * N + (i - ti * N)] * QS;
 }
 
 /**

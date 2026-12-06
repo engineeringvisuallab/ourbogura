@@ -1,0 +1,5 @@
+OUR BOGURA 2026-12-05: Jamuna + chars + KMZ overpasses + extras.  Copy every file over the project (same paths), DELETE tools/water/Waterbody.kmz (and older Our_Bogura copies).
+Nothing to run: BoguraWaterData.ts (Jamuna, ~25 MB), BoguraCharData.ts, BoguraOverpassData.ts, BoguraExtraData.ts and the road tile t_2_6.json are already made from this KMZ.
+Then:  npx tsc --noEmit   and start the game.
+If you change the KMZ: python3 tools/make_bogura_water.py . ; make_bogura_chars.py . ; make_bogura_overpasses_kmz.py . ; make_bogura_extras.py . ; make_bogura_town.py .   (numpy + scipy only now)
+NOT run here: tsc and the game. Tested: the water tool (regression against the old data), the char / overpass / extras tools.

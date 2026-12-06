@@ -57,15 +57,19 @@ function lowness(x: number, z: number): number {
 
 /** ROAD OVERPASS (Shimabari, Roktim's photo): over a road passing under a highway bridge the highway stands OV_H m above the fields, its
  *  approaches come down at OV_GRADE; the road below stays at grade (tools/make_bogura_overpasses.py finds the places). */
-const OV_H = 8.5;
+const OV_H = 8.5; // default deck height and ramp for an overpass entry without its own numbers (Shimabari)
 const OV_GRADE = 0.04;
+/** One overpass entry: [x, z, dx, dz, half length, ramp length, deck height]; the OSM-found ones have only 5 numbers (8.5 m, 212 m). */
+function ovRamp(o: readonly number[]): number { return o[5] ?? OV_H / OV_GRADE; }
+function ovH(o: readonly number[]): number { return o[6] ?? OV_H; }
 export function overpassRaise(x: number, z: number): number {
   let best = 0;
-  for (const [cx, cz, dx, dz, half] of BOGURA_OVERPASSES) {
-    const ex = x - cx, ez = z - cz;
-    const u = Math.abs(ex * dx + ez * dz), v = Math.abs(ex * dz - ez * dx);
-    if (v > 60 || u > half + 3 + OV_H / OV_GRADE) continue;
-    best = Math.max(best, OV_H - OV_GRADE * Math.max(0, u - half - 3));
+  for (const o of BOGURA_OVERPASSES) {
+    const half = o[4], ramp = ovRamp(o), H = ovH(o);
+    const ex = x - o[0], ez = z - o[1];
+    const u = Math.abs(ex * o[2] + ez * o[3]), v = Math.abs(ex * o[3] - ez * o[2]);
+    if (v > 60 || u > half + 3 + ramp) continue;
+    best = Math.max(best, H * (1 - Math.max(0, u - half - 3) / ramp));
   }
   return best;
 }
@@ -74,10 +78,10 @@ export function overpassRaise(x: number, z: number): number {
  *  only the overpass itself stands up as its own walled structure). 1 along the ramps and 100 m beyond, fading out over 150 m more. */
 function overpassGround(x: number, z: number): number {
   let best = 0;
-  for (const [cx, cz, dx, dz, half] of BOGURA_OVERPASSES) {
-    const ex = x - cx, ez = z - cz;
-    const u = Math.abs(ex * dx + ez * dz), v = Math.abs(ex * dz - ez * dx);
-    const u0 = half + 3 + OV_H / OV_GRADE + 100;
+  for (const o of BOGURA_OVERPASSES) {
+    const ex = x - o[0], ez = z - o[1];
+    const u = Math.abs(ex * o[2] + ez * o[3]), v = Math.abs(ex * o[3] - ez * o[2]);
+    const u0 = o[4] + 3 + ovRamp(o) + 100;
     if (v > 230 || u > u0 + 150) continue;
     best = Math.max(best, (1 - smooth(u0, u0 + 150, u)) * (1 - smooth(80, 230, v)));
   }
