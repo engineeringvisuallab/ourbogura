@@ -171,7 +171,7 @@ const FRAG_COLOR = /* glsl */ `
   float soilAmt = smoothstep(${Config.terrain.soilFrom.toFixed(3)}, ${Config.terrain.soilTo.toFixed(3)}, soilN) * (1.0 - cityG);
   col = mix(col, soil, soilAmt * 0.85);
   // a little soil on steeper ground too (earth shows through where the slope is not yet rock); less of it inside a city
-  float slopeSoil = smoothstep(0.05, 0.14, slope) * 0.45 * mix(1.0, ${Config.terrain.cityGreen.slopeSoilKeep.toFixed(3)}, cityG);
+  float slopeSoil = smoothstep(${Config.bogura.enabled ? '0.16, 0.30' : '0.05, 0.14'}, slope) * 0.45 * mix(1.0, ${Config.terrain.cityGreen.slopeSoilKeep.toFixed(3)}, cityG);
   col = mix(col, soil, slopeSoil);
   float rockAmt = smoothstep(0.10, 0.26, slope + (nTri - 0.5) * 0.10);
   rockAmt = max(rockAmt, smoothstep(250.0, 420.0, h + (nLow - 0.5) * 120.0) * 0.7);

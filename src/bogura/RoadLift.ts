@@ -84,7 +84,11 @@ export function roadRaise(L: OsmLine, x: number, z: number): number {
   if (L.c === 0 && !L.sl) return Math.max(overpassRaise(x, z), base);
   return base;
 }
-function baseRaise(L: OsmLine, x: number, z: number): number {
+/** ROAD HEIGHT -50% (Roktim 2026-12-06: "highway te besi uchu ... height 50% komiye ... jekhane age theke kom ase seta jeno nuchu na hoy"):
+ *  a raise above 1 m is halved but never goes below 1 m; a raise already at or under 1 m (town streets, low village roads) is NOT lowered. */
+function lowerRaise(r: number): number { return r <= 1 ? r : Math.max(1, r * 0.5); }
+function baseRaise(L: OsmLine, x: number, z: number): number { return lowerRaise(baseRaise0(L, x, z)); }
+function baseRaise0(L: OsmLine, x: number, z: number): number {
   const n = vnoise(x / 600 + 13.1, z / 600 - 7.7);
   if (L.sl) {
     // SERVICE LANE (Roktim)
@@ -401,7 +405,7 @@ function computeLift(ti: number, tj: number): Surf {
       const a = nodes[ids[k]], b = nodes[ids[k + 1]];
       const lift = Math.max(0, a.V - boguraDem(a.x, a.z), b.V - boguraDem(b.x, b.z));
       // Roktim's highway section: the embankment slope of a highway / service lane is 5 m wide (steeper than 1:2 where it is high)
-      let side = L.real && (L.c === 0 || L.sl) ? Math.max(SIDE, lift / 5) : SIDE;
+      let side = L.real && (L.c === 0 || L.sl) ? Math.max(0.33, lift / 8) : SIDE; // gentle grass embankment (1:3 or flatter, 8 m wide at 3.5 m)
       let hw = hw0;
       if (L.div && !L.sl) {
         // a divided carriageway: flat over the 3 m gap up to the service lane (same level), so the lane lies flat (no tilt / rocking);

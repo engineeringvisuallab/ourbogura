@@ -120,3 +120,11 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - `NAMES` now has: `natore_bogura_highway` = "Natore - Bogura Highway" (N6), `bogura_naogaon_highway` = "Bogura - Naogaon Highway" (N507). Number labels are placeholders: Roktim can tell the real ones.
 - NOT built yet: the two KMZ files are NOT in the project (tools/highway has only Dhaka_Bogura_Highway.kmz) and the old OSM lines were removed on purpose. To make them: put `Natore_Bogura_Highway.kmz` and
   `Bogura_Naogaon_Highway.kmz` into `tools/highway/`, then `python3 tools/make_bogura_highway_kmz.py` (re-runnable). The file name (lower case) must match the NAMES key, else the name becomes the file name and the number HW-xxxxxx.
+
+## 2026-12-06 Lower roads + grass slopes (Roktim: "road gula ground a amon vabe fit koro jeno ground akdom smooth and road akdom smooth thake. highway te besi uchu hoye gese ... height 50% komiye road er 2 pase aktu grass ... jekhane age theke kom ase seta jeno nuchu na hoy")
+- `RoadLift.baseRaise` = `lowerRaise(baseRaise0)`: every road raise above 1 m is halved but never below 1 m; raise <= 1 m (town streets 0.25 - 0.5, low village roads) is unchanged. Highway / service lane 3 - 7 m -> 1.5 - 3.5 m, zila 2 - 4 -> 1 - 2, village 1 - 3 -> 1 - 1.5.
+  Overpass raise (`overpassRaise`, 8.5 m deck) is NOT changed.
+- Embankment side slope of a highway / service lane: `max(0.33, lift / 8)` (was `max(0.5, lift / 5)`): 1:3 or flatter, 8 m wide at 3.5 m, so the ground blends into the road smoothly.
+- GRASS on both sides: `TerrainMaterial` slope soil (brown earth) starts at slope 0.16 in Bogura (was 0.05), so the embankment (slope <= 0.11) is pure grass; steep ground still gets soil / rock.
+- NOT checked in the game (no browser). Look at: a highway (height, grass slope, service lane level), a village road, a town street (must be unchanged), the 3 overpass ramps (the deck must still clear the road below),
+  river crossings. Tune: `lowerRaise` factor 0.5 / floor 1.0 (RoadLift.ts), `0.33` and `/ 8` (slope), `0.16, 0.30` (TerrainMaterial.ts).
