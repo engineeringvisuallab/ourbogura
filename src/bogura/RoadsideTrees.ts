@@ -87,6 +87,24 @@ export function roadsideTrees(x0: number, z0: number, S: number, withShrubs: boo
           continue;
         }
         const R = rule!;
+        // Roktim's highway photo: small shrubs (oleander) in the narrow median of a real divided highway, one row each side of the centre guardrail, from the "winning" carriageway
+        if (withShrubs && L.real === true && L.div === true && L.c === 0 && !L.town) {
+          for (let s = 2; s < len; s += 6) {
+            const x = ax + tx * s, z = az + tz * s;
+            for (const side of [1, -1]) {
+              const g = parallelGap(L, x, z, tx, tz, side);
+              if (!g || g.d / 2 - hw < 1.2) continue;
+              const win = L.p[0] < g.L.p[0] || (L.p[0] === g.L.p[0] && L.p[1] < g.L.p[1]);
+              if (!win) continue;
+              for (const q of [-0.55, 0.55]) {
+                const X = x - tz * side * (g.d / 2 + q) + tx * (q > 0 ? 3 : 0), Z = z + tx * side * (g.d / 2 + q) + tz * (q > 0 ? 3 : 0);
+                if (X < x0 || X >= x1 || Z < z0 || Z >= z1) continue;
+                const r = h01(Math.round(X), Math.round(Z), 37);
+                out.push({ kind: TreeKind.shrub, x: X, z: Z, scale: 0.4 + r * 0.2, yaw: r * 20, tint: 0.9 + r * 0.15, shrub: true });
+              }
+            }
+          }
+        }
         // the walk starts at a multiple of `step` along the world (stable for every chunk)
         for (let s = 0; s < len; s += R.step) {
           const x = ax + tx * s, z = az + tz * s;

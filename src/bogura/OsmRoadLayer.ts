@@ -533,7 +533,24 @@ export class OsmRoadLayer {
     if (!this.physics || (!pr.walls.length && !pr.deck.length && !pr.boxes.length)) return null;
     const R = this.physics.RAPIER, world = this.physics.world, o = this.origin;
     const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(-o.x, 0, -o.z));
-    for (const [ax, az, bx, bz, y, h] of pr.walls) {
+    // PERFORMANCE (Roktim 2026-12-06: laptop hot, 40700 colliders): the 8 m pieces of one straight kerb / rail row are joined into one longer box
+    // (same direction within ~3 degrees, same height within 0.25 m, at most 48 m), so a long guardrail is a few colliders, not one per 8 m
+    const joined: [number, number, number, number, number, number][] = [];
+    let cur: [number, number, number, number, number, number] | null = null;
+    for (const w of pr.walls) {
+      if (cur) {
+        const cdx = cur[2] - cur[0], cdz = cur[3] - cur[1], clen = Math.hypot(cdx, cdz) || 1;
+        const ndx = w[2] - w[0], ndz = w[3] - w[1], nlen = Math.hypot(ndx, ndz) || 1;
+        const touch = Math.hypot(w[0] - cur[2], w[1] - cur[3]) < 0.05;
+        const dir = (cdx * ndx + cdz * ndz) / (clen * nlen) > 0.9986;
+        const top = Math.abs(w[4] + w[5] - (cur[4] + cur[5])) < 0.25 && Math.abs(w[4] - cur[4]) < 0.25;
+        if (touch && dir && top && Math.hypot(w[2] - cur[0], w[3] - cur[1]) <= 48) { const topM = Math.max(cur[4] + cur[5], w[4] + w[5]); cur[2] = w[2]; cur[3] = w[3]; cur[4] = Math.min(cur[4], w[4]); cur[5] = topM - cur[4]; continue; }
+        joined.push(cur);
+      }
+      cur = [w[0], w[1], w[2], w[3], w[4], w[5]];
+    }
+    if (cur) joined.push(cur);
+    for (const [ax, az, bx, bz, y, h] of joined) {
       const len = Math.hypot(bx - ax, bz - az);
       if (len < 0.2) continue;
       const yaw = Math.atan2(bx - ax, bz - az);
@@ -980,6 +997,7 @@ export class OsmRoadLayer {
       if (!big && !town && L.w >= 3.6) edge(hw - 0.2); // union / village asphalt: thin white edge lines (LGED)
     }
     if (!twin) {
+      if (L.real && L.sl && !L.bridge && !L.fly) this.serviceKerb(L, pts, hw, pr);
       if (hasFootpath(L)) this.footpaths(b, L, pts, hw, [1, -1], pr); // a city road: its shoulder is a footpath (a highway keeps its gravel shoulder)
       return;
     }
@@ -997,7 +1015,12 @@ export class OsmRoadLayer {
           if (city && !open) this.footpathPiece(b, ax, az, bx, bz, nx, nz, hw, pr, L);
           // the service lane outside a highway carriageway: kerb blocks at the carriageway edge, a guardrail on the separator
           const sv = !city && !open && !flyBeside((ax + bx) / 2, (az + bz) / 2, nx, nz, 0, 10) ? serviceLane(L, (ax + bx) / 2, (az + bz) / 2, tx, tz, side) : null;
-          if (sv) {
+          if (sv && L.real) {
+            // Roktim's highway photo: no kerb blocks; the W-beam guardrail stands at the outer edge of the paved shoulder, the grass gap lies beyond it, then the service lane
+            this.rail(pr, ax, az, bx, bz, nx * (hw + 2.7), nz * (hw + 2.7));
+          } else if (L.real && L.div === true && !town && !open && !isOverpass(ax, az, bx, bz) && !flyBeside((ax + bx) / 2, (az + bz) / 2, nx, nz, 0, 10)) {
+            this.rail(pr, ax, az, bx, bz, nx * (hw + 2.7), nz * (hw + 2.7)); // no service lane here: the guardrail still stands at the edge of the paved shoulder
+          } else if (sv) {
             this.kerbRow(pr, ax, az, bx, bz, nx * (hw + 0.35), nz * (hw + 0.35), 1.25, [0, 1], 1);
             this.rail(pr, ax, az, bx, bz, nx * (hw + 1.45), nz * (hw + 1.45)); // on the top edge of the embankment, above the lower service lane
           }
@@ -1027,6 +1050,25 @@ export class OsmRoadLayer {
         } else if (winner && gap >= 2 * hw + 0.3) this.kerbRow(pr, ax, az, bx, bz, nx * gap / 2, nz * gap / 2, 1.25, [0, 1], 1);
         k++;
       }
+    }
+  }
+
+  /**
+   * Roktim's highway photo: a low kerb along the OUTER edge of a service lane (the side away from the highway), none across a side road mouth or an overpass.
+   */
+  private serviceKerb(L: OsmLine, pts: number[], hw: number, pr: Props): void {
+    const n = pts.length / 3;
+    const e = (L.asph ?? hw) + 0.1;
+    for (let k = 0; k + 1 < n; k++) {
+      const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
+      const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len;
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (isOverpass(ax, az, bx, bz)) continue;
+      const g1 = parallelGap(L, mx, mz, tx, tz, 1), g2 = parallelGap(L, mx, mz, tx, tz, -1);
+      if (!g1 === !g2) continue; // the highway must lie on exactly one side
+      const side = g1 ? -1 : 1;
+      if (crossingNear(L, mx, mz, 13, tx, tz)) continue;
+      this.kerbRow(pr, ax, az, bx, bz, -tz * side * e, tx * side * e, 2.5, [0, 1], 0.5);
     }
   }
 

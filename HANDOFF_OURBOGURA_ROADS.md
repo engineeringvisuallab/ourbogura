@@ -76,3 +76,19 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - NOT checked in the game (no browser here): `npx tsc --noEmit` is clean. Look at: Shimabari (13400, 31917) and the 5 other overpasses (asphalt on the ramp, no gravel outside the walls), a village road (1.25 m shoulder), a highway (3 m shoulder meets the service lane).
 - NEXT (Roktim agreed): ONE road system. Put the 899 plain OSM lines + the KMZ local village roads (LOCAL_ROADS) into make_bogura_roads.py as numbered real roads, then remove `dropDuplicates` / `cutByReal` / `snapToLocal` / `joinLocalRoads`;
   OsmRoadLayer keeps only structures and furniture (footpath, kerb, median, rails, overpass / water bridge / flyover, Satmatha). Also open: junction ends that stop short (about 2600 ends 2 - 40 m from the next road).
+
+## 2026-12-06 HIGHWAYS FROM KMZ CENTRE LINES (Roktim: "sob gula highway remove koro. highway gula ami dibo ... noagaon road and nator road taw")
+- ALL old highways are REMOVED (`python3 tools/remove_bogura_highways.py`, safe to run twice): tile lines of class 0 (highways, bypasses, Naogaon / Natore roads, their bridges and
+  flyover pieces) + service lanes (x 2 / 3) in `public/data/osm-roads/t_*.json`, and the `hwy` / `sl` roads of `BoguraRoadData.ts` (1663 tile lines, 324 roads).
+  KEPT: the city divided roads (CITY_ROADS: Sherpur / Rangpur / College / Shantahar Road). Bogura - Naogaon, Natore, Rangpur, Joypurhat ... roads are GONE until Roktim gives their centre lines.
+- NEW highways: Roktim gives a KMZ with the centre line -> `tools/highway/<name>.kmz` -> `python3 tools/make_bogura_highway_kmz.py` (re-runnable; its own output carries `g: 1` and is dropped and made again).
+  Name / number of a file: `NAMES` in that tool (dhaka_bogura_highway = "Dhaka - Bogura Highway", N5; other files get HW-<file name>: add them to NAMES).
+- SECTION (axis outwards, the real N5 data above): median 1 m | carriageway 10 m (centre 5.5 m from the axis) | gap 3 m | service lane 5 m (centre 16.0 m from the axis, same level as the road).
+  Per highway: 2 carriageway lines (tiles: c 0, dv 1, w 10, r 1; BoguraRoadData: ONE divided `hwy` piece on the axis, sec [10.5, 0.5, 3.65, 2.2, 2]) and 2 service lane lines (tiles x 2, w 5; BoguraRoadData `SL-<no>-R` / `-L`, cls sl).
+  The axis = Chaikin x2 smoothed KMZ line, resampled every 20 m (the KMZ line is hand drawn).
+- OVERPASSES (Roktim: "overpass gula upore diye jabo"): the carriageway lines are split at every `BoguraOverpassData` overpass that lies along the highway (centre within 40 m), the part on the bridge
+  gets `b: 1`; the service lanes stay whole on the ground. The overpass table itself is not changed.
+- DONE: Dhaka - Bogura Highway (KMZ Dhaka_Bogura_Highway, Chandaikona (14590, 33941) -> (7431, 26125), 11.2 km, 2 overpasses: (13400, 31916), (11871, 30814)).
+- NOT checked in the game (no browser here, no node_modules for tsc; the data files were parsed and checked by script). Look at: the carriageway + median + both service lanes, the 2 overpasses, side roads that
+  stop at the OLD highway edge (they were cut for the old line: small gaps / overlaps on the new line), the places where the old highway was removed (no road there until its KMZ arrives).
+- NOT done: no service-lane skipping in towns / at bus stands (the old tool did that), no bus-stand widening, no junction pads at the new highway; the numbered-road labels list (tools/bogura_road_numbers.json) still has the old H-xx keys (harmless).

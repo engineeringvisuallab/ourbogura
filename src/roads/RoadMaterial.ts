@@ -146,7 +146,8 @@ const FRAG_COLOR = /* glsl */ `
     road *= 1.0 - (1.0 - smoothstep(0.0, 0.006, abs(cnD - 0.5))) * 0.05 * fadeEdge;
     float outside = smoothstep(hw - 0.12, hw + 0.12, au);
     // outside the asphalt: paved footpath inside a city (tier 4 streets and city roads), gravel shoulder in the country
-    vec3 beyond = (isCityMain || isLocalRd) ? evcSidewalk(max(au - hw, 0.0), u, s) : gravel;
+    // Our Bogura (Roktim's highway photo 2026-12-06): the shoulder of a divided highway is PAVED light grey (about 2.7 m), only its last 0.4 m is gravel / earth
+    vec3 beyond = (isCityMain || isLocalRd) ? evcSidewalk(max(au - hw, 0.0), u, s) : ${BOG ? 'mix(vec3(0.53, 0.53, 0.51) + n * 0.03, gravel, smoothstep(hw + 2.5, hw + 3.0, au))' : 'gravel'};
     col = mix(road, beyond, outside);
     float med = (1.0 - smoothstep(medH - 0.04, medH + 0.04, au)) * fadeMid;
     // Our Bogura: the median of a highway is grass / earth between the kerbs (Roktim's N4 photo), not concrete
