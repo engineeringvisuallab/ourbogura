@@ -1898,7 +1898,7 @@ export const RESIDENTIAL_PLACEMENTS: readonly BuildingPlacement[] = [
 ];
 
 /** The city fill + the residential buildings: everything that FillBuildings draws and that trees / grass keep out of. TerrainGenerator still reads only FILL_PLACEMENTS (the residential buildings get NO terrain pad, a pad loop over 1886 more plots would slow every ground sample). */
-export const DRAWN_FILL_PLACEMENTS: readonly BuildingPlacement[] = Config.bogura.enabled ? BOGURA_TOWN_BUILDINGS : [ // OUR BOGURA: the EVCity houses no longer stand at their EVCity spots; the town rows of tools/make_bogura_town.py instead
+export const DRAWN_FILL_PLACEMENTS: readonly BuildingPlacement[] = Config.bogura.enabled ? (Config.bogura.townRows ? BOGURA_TOWN_BUILDINGS : []) : [ // OUR BOGURA: the EVCity houses no longer stand at their EVCity spots; the town rows of tools/make_bogura_town.py instead
   ...[...FILL_PLACEMENTS, ...RESIDENTIAL_PLACEMENTS].filter((p) => !insideAnyPlot(p.x, p.z, 0) && !(Config.city.roadsideBuildings && insideRoadsideCity(p.x, p.z))), // ROADSIDE (2026-11-21): the scattered fill inside the city area circle is dropped ...
   ...(Config.city.roadsideBuildings ? ROADSIDE_ALL : []), // ... and replaced by the tidy rows beside the roads (PlacementsRoadside.ts)
 ]; // STEP 3: a house whose centre is inside a city plot is dropped (Config.city.plots; empty list when off)

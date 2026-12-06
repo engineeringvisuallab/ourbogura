@@ -21,6 +21,8 @@ export const Config = {
      * TOGETHER by this vector (m) to open land ~22 km west of Bogura town, so they keep their layout and stay out of the town. The real ones replace them later.
      */
     evcShift: { x: BOGURA ? -22_000 : 0, z: 0 },
+    /** AUTO TOWN ROWS (tools/make_bogura_town.py: 27587 EVCity buildings in rows along the real streets). Roktim 2026-12-06: OFF, no auto buildings beside the roads. The landmarks (hospital, KMZ extras) stay. true = the rows come back. */
+    townRows: false,
   },
   world: {
     /** EVCity: 10 km x 10 km. OUR BOGURA: one 90 km square round the whole district (the boundary is the real limit). */
@@ -883,7 +885,8 @@ export const Config = {
      * LOD0 = most detailed ... LOD3 = coarsest. The last value is also the load radius.
      * Near the camera everything is detailed; far away only a coarse, cheap terrain (no trees, no road ribbons) is drawn.
      */
-    distances: [380, 900, 1900, 3600] as number[],
+    /** OUR BOGURA (Roktim 2026-12-06: laptop hot, load slow): a shorter load radius, 2200 m instead of 3600 m (about 100 chunks instead of 230). The quality tiers below 'high' still set their own. */
+    distances: (BOGURA ? [300, 700, 1300, 2200] : [380, 900, 1900, 3600]) as number[],
     /** Vertices per chunk side for each LOD. */
     vertsPerSide: [128, 64, 32, 16] as number[],
     /** 8 % hysteresis so chunks do not flicker between LODs at the border. */
@@ -915,7 +918,7 @@ export const Config = {
 
   environment: {
     /** Fog density (FogExp2). 0.00046 -> ~95 % fogged at the 3.6 km load radius, hides chunk pop-in and the far, coarse terrain. */
-    fogDensity: 0.00046,
+    fogDensity: BOGURA ? 0.00046 * 3600 / 2200 : 0.00046, // same ~95 % fog at the load radius (OUR BOGURA: 2200 m)
     shadowExtent: 350,
     shadowMapSize: 4096,
     /** Day / night cycle (see src/environment/DayNight.ts). Night can be switched off in the game with the \ key. */

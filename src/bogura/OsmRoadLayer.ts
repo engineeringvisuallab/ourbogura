@@ -8,6 +8,7 @@ import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
 import { FLY, FOOT_W, OSM_TILE, crossingNear, flyAt, flyBeside, flyLift, footInner, hasFootpath, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
 import { ensureRoadLift, overpassRaise } from './RoadLift';
 import { boguraWaterAt, makeWaterHit } from './water/BoguraWater';
+import { Config } from '../core/Config';
 
 /**
  * OUR BOGURA light road layer (main thread): the OSM roads of the district as flat ribbons draped on the ground, one merged mesh per 5 km tile,
@@ -15,8 +16,9 @@ import { boguraWaterAt, makeWaterHit } from './water/BoguraWater';
  * footpath), white edge lines on the main roads, a dashed centre line on the 2-lane ones. The ground is not cut: the roads are provisional
  * (Roktim corrects them later), so this is a visual layer. Inside a real area (AreaData) the area draws its own surface.
  */
-const SHOW = 3200;
-const DROP = 4600;
+/** Road tiles are built / dropped by the chunk load radius (Config.lod.distances[3]: 3600 m high, 2200 m OUR BOGURA, less on the low tiers): the same 0.89 / 1.28 ratio as the old 3200 / 4600. */
+const showDist = (): number => Config.lod.distances[3] * 0.89;
+const dropDist = (): number => Config.lod.distances[3] * 1.28;
 const STEP = 8;
 const LIFT = 0.09;
 /** A highway bridge piece at a road overpass (tools/make_bogura_overpasses.py). */
@@ -350,7 +352,7 @@ export class OsmRoadLayer {
     for (let i = ti - 1; i <= ti + 1; i++) for (let j = tj - 1; j <= tj + 1; j++) {
       const key = `${i}_${j}`;
       const d = this.boxDist(i, j, x, z);
-      if (d > SHOW || this.tiles.has(key) || this.wanted.has(key)) continue;
+      if (d > showDist() || this.tiles.has(key) || this.wanted.has(key)) continue;
       this.wanted.add(key);
       // the ribbons lie on the raised roads: the tile's lift raster first (RoadLift.ts)
       void ensureRoadLift(i * OSM_TILE + 1, j * OSM_TILE + 1, (i + 1) * OSM_TILE - 1, (j + 1) * OSM_TILE - 1).then(() => loadTile(i, j)).then((t) => {
@@ -362,7 +364,7 @@ export class OsmRoadLayer {
     const t = this.queue.shift();
     if (t) {
       const key = `${t.i}_${t.j}`;
-      if (this.boxDist(t.i, t.j, x, z) <= DROP) {
+      if (this.boxDist(t.i, t.j, x, z) <= dropDist()) {
         const { mesh, body } = this.build(t);
         this.group.add(mesh);
         this.tiles.set(key, { key, mesh, cx: t.i, cz: t.j, body });
@@ -370,7 +372,7 @@ export class OsmRoadLayer {
     }
     // drop far tiles
     for (const [key, tm] of this.tiles) {
-      if (this.boxDist(tm.cx, tm.cz, x, z) <= DROP) continue;
+      if (this.boxDist(tm.cx, tm.cz, x, z) <= dropDist()) continue;
       if (tm.mesh) {
         this.group.remove(tm.mesh);
         tm.mesh.geometry.dispose();
