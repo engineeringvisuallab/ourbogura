@@ -92,3 +92,5 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - NOT checked in the game (no browser here, no node_modules for tsc; the data files were parsed and checked by script). Look at: the carriageway + median + both service lanes, the 2 overpasses, side roads that
   stop at the OLD highway edge (they were cut for the old line: small gaps / overlaps on the new line), the places where the old highway was removed (no road there until its KMZ arrives).
 - NOT done: no service-lane skipping in towns / at bus stands (the old tool did that), no bus-stand widening, no junction pads at the new highway; the numbered-road labels list (tools/bogura_road_numbers.json) still has the old H-xx keys (harmless).
+- DELETED (Roktim runs `delete_old_highway_files.bat`): `tools/make_bogura_highway.py` (old OSM highway generator; it would bring the old highways back). Pipeline step 1 above is replaced by
+  `remove_bogura_highways.py` + `make_bogura_highway_kmz.py`. `make_bogura_overpasses.py` looks for overpasses on OSM highway lines (now gone): do NOT run it; BoguraOverpassData.ts is kept as it is.
