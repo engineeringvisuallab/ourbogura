@@ -99,7 +99,7 @@ function baseRaise0(L: OsmLine, x: number, z: number): number {
   let village = VILLAGE.has(L.h) || (L.h < 0 && L.c === 2);
   let r: [number, number] | null = L.h >= 0 ? RAISE[L.h] ?? null : L.c === 0 ? [3, 7] : L.c === 1 ? [1, 3] : null;
   if (L.h < 0 && L.c === 3) { r = null; village = false; }
-  if (L.town || townAt(x, z)) return 0.25 + 0.25 * n; // TOWN (per point: a long line that runs into town comes down to street level there) streets lie at the level of the shops and houses (Roktim's Sherpur Road / Gohail Road photos)
+  if ((L.town && L.c !== 0) || townAt(x, z)) return 0.25 + 0.25 * n; // a highway main lane follows townAt per point like its service lane (Roktim 2026-12-06: "same koro": the line's town flag cut the main lanes down to street level beside the raised service lanes) // TOWN (per point: a long line that runs into town comes down to street level there) streets lie at the level of the shops and houses (Roktim's Sherpur Road / Gohail Road photos)
   if (village) {
     const low = smooth(0.3, 1.5, lowness(x, z));
     return 0.3 + 0.4 * n + (1 + 2 * n - (0.3 + 0.4 * n)) * low;

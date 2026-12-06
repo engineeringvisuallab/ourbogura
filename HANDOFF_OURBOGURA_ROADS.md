@@ -128,3 +128,10 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - GRASS on both sides: `TerrainMaterial` slope soil (brown earth) starts at slope 0.16 in Bogura (was 0.05), so the embankment (slope <= 0.11) is pure grass; steep ground still gets soil / rock.
 - NOT checked in the game (no browser). Look at: a highway (height, grass slope, service lane level), a village road, a town street (must be unchanged), the 3 overpass ramps (the deck must still clear the road below),
   river crossings. Tune: `lowerRaise` factor 0.5 / floor 1.0 (RoadLift.ts), `0.33` and `/ 8` (slope), `0.16, 0.30` (TerrainMaterial.ts).
+
+## 2026-12-06 Main lanes lower than the service lanes: fixed ("majer 2 ta road nichu hoice keno?" -> "same koro")
+- Cause (measured headless with tsx + the real tiles, Dhaka - Bogura Highway at 4308/18788 and 4256/18680): `baseRaise0` returned the TOWN level (0.25 + 0.25n) for any point of a line with `L.town`,
+  while a service lane only follows `townAt(x, z)` per point. So where an OSM line was flagged town but `townAt` was false, the main lanes sat at ground + 0.25 m (even a 3 m cut)
+  beside service lanes 1 - 2 m higher. It was there BEFORE the 50% change.
+- Fix: `if ((L.town && L.c !== 0) || townAt(x, z))` : a highway main lane (c = 0) follows `townAt` per point like its service lane. After: both spots are flat across main + service lanes (19.4 / 19.5 m and 20.5 m).
+- Whole N5 scan every ~48 m: main lane vs service lane differ > 0.4 m at 10 of 262 places (was about 13 of ~130 at a coarser scan). Not looked at yet: probably the overpass / bridge ramps (by design) or junction pins. Check in the game.
