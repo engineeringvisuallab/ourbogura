@@ -557,6 +557,12 @@ export function crossingNear(L: OsmLine, x: number, z: number, r: number, tx: nu
   return false;
 }
 
+/** The bazar flyover line within r m of (x, z) (the road under or beside it): its unit direction, or null. */
+export function flyAt(x: number, z: number, r: number): { tx: number; tz: number } | null {
+  const h = segAt(x, z, r, (o) => o.fly !== undefined);
+  return h ? { tx: h.tx, tz: h.tz } : null;
+}
+
 /** Is a flyover lane beside (x, z) along the normal (nx, nz), d0..d1 m away? */
 export function flyBeside(x: number, z: number, nx: number, nz: number, d0: number, d1: number): boolean {
   for (let d = d0; d <= d1; d += 1) if (segAt(x + nx * d, z + nz * d, 1.2, (o) => o.fly !== undefined)) return true;
@@ -568,7 +574,12 @@ export const FOOT_W = 2.05;
 export function footInner(L: OsmLine): number {
   return (L.asph ?? L.w / 2) + 0.05;
 }
-/** The line has footpaths: a town main road (c 0). RoadLift keeps the ground at road level under them. */
+/**
+ * The line has footpaths (Roktim 2026-12-06: "city road er sholder e holo footpath", about 2 m; "any highway has a shoulder"): a city road in town = the divided
+ * city roads (CITY_ROADS) and every real town street. A highway keeps its gravel shoulder, in town too. RoadLift keeps the ground at road level under them.
+ */
 export function hasFootpath(L: OsmLine): boolean {
-  return L.town === true && L.c === 0 && !L.sl;
+  if (L.town !== true || L.sl) return false;
+  if (L.c === 0) return L.name !== null && CITY_ROADS.has(L.name);
+  return L.real === true && L.c <= 2;
 }

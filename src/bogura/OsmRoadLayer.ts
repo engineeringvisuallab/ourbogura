@@ -5,7 +5,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import { CITY_ROADS } from './BoguraAdmin';
 import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
-import { FLY, FOOT_W, OSM_TILE, crossingNear, flyBeside, flyLift, footInner, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
+import { FLY, FOOT_W, OSM_TILE, crossingNear, flyAt, flyBeside, flyLift, footInner, hasFootpath, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
 import { ensureRoadLift, overpassRaise } from './RoadLift';
 import { boguraWaterAt, makeWaterHit } from './water/BoguraWater';
 
@@ -31,11 +31,11 @@ const SHOULDER = col(0x8b7b62);
 const BFS_BED = col(0xffffff);
 const BFS_EDGE = col(0xb88a78);
 const BFS_EARTH = col(0x9a8a72);
-const ASPH_HWY = col(0x3b3c3f);
-const ASPH_MAIN = col(0x4a4b4d);
-const ASPH_ZILA = col(0x58585a);
-const ASPH_TOWN = col(0x5c5b58);
-const ASPH_WORN = col(0x535456);
+const ASPH_HWY = col(0x4d4e51);
+const ASPH_MAIN = col(0x5a5b5e);
+const ASPH_ZILA = col(0x68686a);
+const ASPH_TOWN = col(0x6b6a67);
+const ASPH_WORN = col(0x626365);
 const SHOULDER_HWY = col(0x8a7c66);
 const VERGE = col(0x6d6a4c);
 const DUST = col(0x9c8f76);
@@ -53,6 +53,7 @@ function hash01(i: number, j: number): number {
 }
 const RCC = col(0xb4b1a9);
 const CONCRETE = col(0xaaa79f);
+const UNDER = col(0xa8a59d); // the shoulder under a bridge
 const PARAPET = col(0xcfccc3);
 const PIER = col(0x9e9b93);
 const BR_RED = col(0xc8352b);
@@ -586,6 +587,7 @@ export class OsmRoadLayer {
       }
     }
     this.surface(b, L, pts, bb, pr);
+    if (!L.bridge && !L.fly && !L.sl) this.underBridge(b, L, pts);
     if (L.real && L.c === 0 && !L.sl && !L.bridge) this.approachWalls(L, pts, pr);
     if (L.wb && n >= 2) this.waterBridge(L, pts, hw, pr);
     if (L.bridge && L.c === 0 && n >= 2 && isOverpass(pts[0], pts[2], pts[(n - 1) * 3], pts[(n - 1) * 3 + 2])) this.overpass(L, pts, hw, pr);
@@ -680,6 +682,39 @@ export class OsmRoadLayer {
       pr.walls.push([cx + R_WALL * Math.cos(a), cz + R_WALL * Math.sin(a), cx + R_WALL * Math.cos(b), cz + R_WALL * Math.sin(b), y0 + 0.2, 1.8]);
     }
     pr.boxes.push([cx, cz, y0, y0 + 8.1, 1.6, 1.6, 1, 0]);
+  }
+
+  /**
+   * UNDER A BRIDGE (Roktim 2026-12-06: "bridge er niche so jiagai concrite"): where a road passes under an overpass deck or a bazar flyover, the
+   * shoulder (or footpath) place on both sides of its asphalt is concrete, not gravel. Only roads that CROSS the bridge (not those running along it).
+   */
+  private underBridge(b: Builder, L: OsmLine, pts: number[]): void {
+    const n = pts.length / 3;
+    const a0 = L.asph ?? L.w / 2;
+    const sh = Math.max(1, L.edge ? L.edge - a0 : 1.5);
+    let run: number[] = [];
+    const flush = (): void => {
+      if (run.length >= 6) for (const sd of [1, -1]) b.ribbon(run, sh / 2, sd * (a0 + sh / 2 + 0.02), UNDER, 0.08);
+      run = [];
+    };
+    for (let k = 0; k < n; k++) {
+      const x = pts[k * 3], z = pts[k * 3 + 2];
+      const a = Math.max(0, k - 1), c = Math.min(n - 1, k + 1);
+      let tx = pts[c * 3] - pts[a * 3], tz = pts[c * 3 + 2] - pts[a * 3 + 2];
+      const tl = Math.hypot(tx, tz) || 1;
+      tx /= tl; tz /= tl;
+      let under = false;
+      for (const o of BOGURA_OVERPASSES) {
+        const ex = x - o[0], ez = z - o[1];
+        if (Math.abs(ex * o[2] + ez * o[3]) < o[4] + 1 && Math.abs(ex * o[3] - ez * o[2]) < 14 && Math.abs(tx * o[2] + tz * o[3]) < 0.7) { under = true; break; }
+      }
+      if (!under) {
+        const f = flyAt(x, z, 7);
+        if (f && Math.abs(tx * f.tx + tz * f.tz) < 0.7) under = true;
+      }
+      if (under) run.push(x, pts[k * 3 + 1], z); else flush();
+    }
+    flush();
   }
 
   /** ROAD OVERPASS APPROACH (Roktim's Shimabari photo): the raised main lanes stand between vertical RHD reinforced earth walls (concrete
@@ -943,7 +978,7 @@ export class OsmRoadLayer {
       if (!big && !town && L.w >= 3.6) edge(hw - 0.2); // union / village asphalt: thin white edge lines (LGED)
     }
     if (!twin) {
-      if (town && big) this.footpaths(b, L, pts, hw, [1, -1], pr);
+      if (hasFootpath(L)) this.footpaths(b, L, pts, hw, [1, -1], pr); // a city road: its shoulder is a footpath (a highway keeps its gravel shoulder)
       return;
     }
     // ---- divided roads: what stands between this carriageway and the parallel one, piece by piece
@@ -1133,6 +1168,9 @@ export class OsmRoadLayer {
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
     for (let s = 0; s < n; s++) {
       const x0 = ax + ((bx - ax) * s) / n, z0 = az + ((bz - az) * s) / n, x1 = ax + ((bx - ax) * (s + 1)) / n, z1 = az + ((bz - az) * (s + 1)) / n;
+      // no footpath across the mouth of a side street: the middle of the strip lies on another road's asphalt (or a junction pad)
+      const km = (k0 + k1) / 2;
+      if (this.net?.onAsphalt((x0 + x1) / 2 + nx * km, (z0 + z1) / 2 + nz * km, 0.2)) continue;
       b.quad(P(x0, z0, k0, 0), P(x1, z1, k0, 0), P(x1, z1, k0, 0.18), P(x0, z0, k0, 0.18), KERB_FACE);
       b.quad(P(x0, z0, k0, 0.18), P(x1, z1, k0, 0.18), P(x1, z1, k1, 0.18), P(x0, z0, k1, 0.18), FOOTPATH);
     }

@@ -26,8 +26,8 @@ CITY = ('Sherpur Road', 'Rangpur Road', 'College Road', 'Shantahar Road')
 C_HWY, C_CITY = 5.5, 4.75
 def c_axis(name): return C_CITY if name in CITY else C_HWY
 # [halfWidth, medianHalf, laneW, shyOuter, lanesPerDir], gravel shoulder, tile width of one carriageway
-SEC_HWY = ([10.5, 0.5, 3.65, 2.2, 2], 0.5, 10.0)
-SEC_CITY = ([8.9, 1.1, 3.65, 0.5, 2], 1.0, 7.3)
+SEC_HWY = ([10.5, 0.5, 3.65, 2.2, 2], 3.0, 10.0)
+SEC_CITY = ([8.9, 1.1, 3.65, 0.5, 2], 3.0, 7.3)
 # Roktim: the Bogura - Naogaon road is 4 lane (2 x 3.5 m each way, 1 m median, 1 m paved shoulder): one centre line
 NAOGAON = 'Bogra - Naogaon Highway'
 SEC_4LANE = [8.8, 0.5, 3.5, 1.0, 2]
@@ -431,9 +431,9 @@ def nao_parts(P):
     for a, b in zip(cuts, cuts[1:]):
         if b - a < 1.0: continue
         h0, h1 = hw(a + 0.01), hw(b - 0.01)
-        if abs(h0 - h1) > 0.05: sec, sh, tp = [8.8, 0, 8.8, 0, 1], 1.0, (round(h0, 2), round(h1, 2))
-        elif h0 > 7: sec, sh, tp = SEC_4LANE, 0.5, None
-        else: sec, sh, tp = NAO_NORMAL, 1.5, None
+        if abs(h0 - h1) > 0.05: sec, sh, tp = [8.8, 0, 8.8, 0, 1], 3.0, (round(h0, 2), round(h1, 2))
+        elif h0 > 7: sec, sh, tp = SEC_4LANE, 3.0, None
+        else: sec, sh, tp = NAO_NORMAL, 3.0, None
         parts.append((cut_arc(P, c, a, b), sec, sh, tp, (a > 0.5, b < L - 0.5)))
     return parts
 nsl = 0
@@ -529,13 +529,14 @@ def width(r):
     w = r.get('w') or (7 if r['name'] in CITY else HW[r['h']] if 0 <= r['h'] < len(HW) else 5.5)
     if r['c'] in (1, 2) and town and r['h'] in (5, 6, 9): w = min(w, 4.5)
     return w
-SHOULDER = {'hwy': 1.5, 'sl': 0.3, 'zila': 1.0, 'town': 0.5, 'village': 0.4}
+# Roktim 2026-12-06: 3 m gravel shoulder beside a highway / zila / town road, 1 - 1.5 m beside a village road, then the embankment slope
+SHOULDER = {'hwy': 3.0, 'sl': 2.0, 'zila': 3.0, 'town': 3.0, 'village': 1.25}
 def section(r):
     """(EVCity section, gravel shoulder) of a road"""
     if r['kind'] == 'div':
         sec, sh, _ = SEC_CITY if r['name'] in CITY else SEC_HWY
         return sec, sh
-    if r['c'] == 0 and r['name'] == NAOGAON: return NAO_NORMAL, 1.5
+    if r['c'] == 0 and r['name'] == NAOGAON: return NAO_NORMAL, 3.0
     w = width(r)
     return [round(w / 2, 2), 0, round(w / 2, 2), 0, 1], SHOULDER[cls_of(r)]
 # JUNCTIONS: a smaller road stops at the asphalt edge of the bigger road it meets or crosses (it is cut into pieces there), so no asphalt

@@ -9,12 +9,18 @@ import { Config } from '../../core/Config';
 import { chunkKey, worldToChunkCoord } from '../../world/WorldGrid';
 import type { PadSpec, RoadKind, RoadSpec, RoadTier } from '../../roads/RoadTypes';
 import { BOGURA_PADS, BOGURA_ROADS, type BoguraPad, type BoguraRoad } from './BoguraRoadData';
+import { overpassRaise } from './OverpassShape';
+import { CITY_ROADS, townAt } from '../BoguraAdmin';
 
 /** Longest ribbon segment (m): long straight pieces are split so every chunk builds its own part. */
 const MAX_SEG = 20;
+/** Gravel shoulder (m) of a highway on an overpass ramp: the walls (OsmRoadLayer.approachWalls) stand 2.6 m outside the carriageway edge. */
+const OV_SHOULDER = 2.3;
+/** Footpath width (m): the shoulder of a city road IS its footpath (OsmRoads.FOOT_W; copied here to keep this file free of OsmRoads). */
+const FOOT_SHOULDER = 2.05;
 const CELL = 32;
-/** Gravel shoulder (m) outside the asphalt, by class. */
-const SHOULDER: Record<BoguraRoad['cls'], number> = { hwy: 1.5, sl: 0.6, zila: 1.0, town: 0.5, village: 0.4 };
+/** Gravel shoulder (m) outside the asphalt, by class (Roktim 2026-12-06: 3 m, village road 1 - 1.5 m; the embankment slope starts outside it). */
+const SHOULDER: Record<BoguraRoad['cls'], number> = { hwy: 3.0, sl: 2.0, zila: 3.0, town: 3.0, village: 1.25 };
 /** Ribbon lift (m) above the ground by class: a smaller road lies a hair above a bigger one, so its mouth covers the bigger road's shoulder. */
 const LIFT: Record<BoguraRoad['cls'], number> = { hwy: 0, sl: 0.012, zila: 0.018, town: 0.024, village: 0.03 };
 const KIND: Record<BoguraRoad['cls'], { kind: RoadKind; tier: RoadTier; kmh: number }> = {
@@ -28,6 +34,14 @@ const KIND: Record<BoguraRoad['cls'], { kind: RoadKind; tier: RoadTier; kmh: num
 /** Asphalt half width of a piece at segment i, t (a widening has halfAt). */
 function halfOf(r: RoadSpec, i: number, t: number): number {
   return r.halfAt ? r.halfAt[i] + (r.halfAt[i + 1] - r.halfAt[i]) * t : r.halfWidth;
+}
+
+/** A city road in town: its shoulder is the footpath (same rule as OsmRoads.hasFootpath: a highway keeps its gravel shoulder, the CITY_ROADS and the town streets have footpaths). */
+function footRoad(d: BoguraRoad, xs: Float64Array, zs: Float64Array): boolean {
+  if (d.cls === 'sl') return false;
+  if (d.cls === 'hwy' && !(d.name !== null && CITY_ROADS.has(d.name))) return false;
+  const m = xs.length >> 1;
+  return townAt(xs[m], zs[m]);
 }
 
 /** One drawn piece of a numbered road. */
@@ -174,7 +188,7 @@ export class BoguraRoadNet {
       laneW,
       shyOuter,
       planHalfWidth: halfWidth,
-      shoulder: d.sh ?? SHOULDER[d.cls],
+      shoulder: footRoad(d, xs, zs) ? FOOT_SHOULDER : d.sh ?? SHOULDER[d.cls],
       lanes: lanesPerDir * 2,
       speedKmh: K.kmh,
       maxGrade: 0.06,
@@ -213,7 +227,20 @@ export class BoguraRoadNet {
   }
   segmentHalf(s: number): number {
     const r = this.roads[this.segRoad[s]];
+    // on an overpass ramp the retaining walls stand 2.6 m outside the carriageway edge: the shoulder stops 0.3 m before them
+    if (r.cls === 'hwy' && r.shoulder > OV_SHOULDER && overpassRaise((r.xs[this.segPt[s]] + r.xs[this.segPt[s] + 1]) / 2, (r.zs[this.segPt[s]] + r.zs[this.segPt[s] + 1]) / 2) > 0.3) return r.halfWidth + OV_SHOULDER;
     return r.halfWidth + r.shoulder;
+  }
+  /**
+   * Extra height (m) of the ribbon at (x, z) of segment s. The terrain mesh stays on the ground under an overpass ramp (RoadLift mesh mode: the
+   * ramp is a walled structure), so the main lanes of the highway add the raise of the overpass here and lie on top of the ramp, not inside it.
+   * 0.3 m of the raise is the ground level the mesh already has there.
+   */
+  pointRaise(s: number, x: number, z: number): number {
+    const r = this.roads[this.segRoad[s]];
+    if (r.cls !== 'hwy') return 0;
+    const h = overpassRaise(x, z) - 0.3;
+    return h > 0 ? h : 0;
   }
   segmentCity(_s: number): boolean {
     return false;

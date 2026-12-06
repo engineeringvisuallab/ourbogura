@@ -63,3 +63,16 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - SATMATHA FLAT: `satmathaPad` (BoguraAreas) levels the mor + 100 m (blend 60 m) at DEM + 0.35, applied after the roads too.
 - The 5 other overpasses are not checked by eye yet.
 - AI cars still drive straight across the Satmatha pad (no roundabout routing yet); the island is solid. Engineering sites not wanted; mall / library / thana parked.
+
+## 2026-12-06 Step 1: shoulder, lighter asphalt, overpass ribbon (Roktim: "asfault er color ta r aktu halka hobe", "flyover gular jaigai embackment er jaigai road gound a pore ase", "road er pore 3m kore sholder ... village road er jonno 1-1.5m sholder")
+- SHOULDER (gravel strip beside the asphalt, then the embankment slope): highway / zila / town road 3.0 m, village road 1.25 m, service lane 0.3 m (unchanged).
+  The converted data cannot be regenerated here (make_bogura_roads.py refuses an input with r:1 lines, the original OSM files are not in the repo), so
+  `python3 tools/patch_bogura_shoulders.py` patched the tiles (`k` = `a` + shoulder) and `BoguraRoadData.ts` (`sh`) in place (safe to run twice).
+  `make_bogura_roads.py` (SHOULDER, SEC_HWY, SEC_CITY, NAO) and `BoguraRoadNet.SHOULDER` have the same numbers, so a later full run matches.
+- ASPHALT colour lighter: EVCity road shader `RoadMaterial.ts` and far-LOD `TerrainMaterial.ts` 0.27 -> 0.37; OSM layer `OsmRoadLayer.ts` ASPH_* about +0.07 each.
+- OVERPASS RIBBON: the terrain mesh stays on the ground under an overpass ramp (RoadLift mesh mode), and the EVCity asphalt ribbon is laid on that mesh, so the main
+  lanes lay on the ground inside the walls. Now `roads/OverpassShape.ts` (the profile, shared with RoadLift) -> `BoguraRoadNet.pointRaise` -> `RoadMesh` adds the raise
+  to the ribbon of 'hwy' pieces (service lanes stay on the ground). On a ramp the highway shoulder is cut to 2.3 m (`BoguraRoadNet.segmentHalf`) so it stops before the walls (wall = asphalt edge + 2.6 m).
+- NOT checked in the game (no browser here): `npx tsc --noEmit` is clean. Look at: Shimabari (13400, 31917) and the 5 other overpasses (asphalt on the ramp, no gravel outside the walls), a village road (1.25 m shoulder), a highway (3 m shoulder meets the service lane).
+- NEXT (Roktim agreed): ONE road system. Put the 899 plain OSM lines + the KMZ local village roads (LOCAL_ROADS) into make_bogura_roads.py as numbered real roads, then remove `dropDuplicates` / `cutByReal` / `snapToLocal` / `joinLocalRoads`;
+  OsmRoadLayer keeps only structures and furniture (footpath, kerb, median, rails, overpass / water bridge / flyover, Satmatha). Also open: junction ends that stop short (about 2600 ends 2 - 40 m from the next road).

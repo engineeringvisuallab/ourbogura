@@ -13,6 +13,8 @@ export interface RoadMeshSource {
   segmentCity(s: number): boolean;
   /** Extra lift (m) of this segment's ribbon (Our Bogura: a smaller road lies a hair above the bigger one it meets). */
   segmentLift?(s: number): number;
+  /** Extra height (m) of the ribbon at a point of segment s (Our Bogura: the main lanes of an overpass ramp stand on the ramp, the terrain mesh stays on the ground). */
+  pointRaise?(s: number, x: number, z: number): number;
 }
 /** What the terrain colouring (far chunks) reads from a road network. */
 export interface RoadMaskSource {
@@ -135,13 +137,14 @@ export function buildRoadMesh(roads: RoadMeshSource, cx: number, cz: number, lod
       const nzm = r.nz[i] + (r.nz[j] - r.nz[i]) * t;
       const ym = r.ys[i] + (r.ys[j] - r.ys[i]) * t;
       const sAlong = r.cum[i] + segLen * t;
+      const rowRaise = exact && !onDeck && roads.pointRaise ? roads.pointRaise(s, cxm, czm) : 0;
       const endD = r.closed ? 999 : Math.min(sAlong, r.length - sAlong);
       for (let c = 0; c < cols; c++) {
         const u = halfT * (1 - (2 * c) / (cols - 1)); // +half (left) ... -half (right)
         const lx = cxm + nxm * u - ox;
         const lz = czm + nzm * u - oz;
         positions[v * 3] = lx;
-        positions[v * 3 + 1] = (exact && !onDeck ? (drapeAll ? drapeY(lx, lz) : field(lx, lz)) : ym) + segLift;
+        positions[v * 3 + 1] = (exact && !onDeck ? (drapeAll ? drapeY(lx, lz) : field(lx, lz)) + rowRaise : ym) + segLift;
         positions[v * 3 + 2] = lz;
         normals[v * 3 + 1] = 1;
         info[v * 4] = u;

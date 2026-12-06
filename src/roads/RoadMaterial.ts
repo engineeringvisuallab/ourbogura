@@ -93,7 +93,7 @@ const FRAG_COLOR = /* glsl */ `
   float au = abs(u);
   float n = evcRdNoise(vec2(u * 1.7, s * 0.9)) * 0.6 + evcRdNoise(vec2(u * 6.0, s * 3.5)) * 0.4;
   // ONE asphalt colour for every road type AND the junction pads (and the far-LOD terrain road, see TerrainMaterial): only the wear detail differs.
-  vec3 asphaltBase = ${BOG ? 'vec3(0.27, 0.27, 0.28) + n * 0.03' : 'vec3(0.46, 0.47, 0.48) + n * 0.025'};
+  vec3 asphaltBase = ${BOG ? 'vec3(0.37, 0.37, 0.38) + n * 0.03' : 'vec3(0.46, 0.47, 0.48) + n * 0.025'};
   vec3 roadSurface = asphaltBase;
   vec3 gravel = vec3(0.42, 0.39, 0.33) + n * 0.05;
   vec3 col = mix(roadSurface, gravel, smoothstep(hw - 0.12, hw + 0.12, au));

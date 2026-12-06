@@ -15,6 +15,7 @@ import { townAt } from './BoguraAdmin';
 import { AREAS, areaHeight, satmathaPad } from './areas/BoguraAreas';
 import { RAIL_LINES } from './BoguraRailData';
 import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
+import { ovRamp, overpassRaise } from './roads/OverpassShape';
 import { FOOT_W, OSM_TILE, footInner, hasFootpath, loadTile, loadedTile, tileKnown, type OsmLine } from './OsmRoads';
 
 const SIDE = 0.5; // embankment side slope (drop per metre)
@@ -56,23 +57,9 @@ function lowness(x: number, z: number): number {
 }
 
 /** ROAD OVERPASS (Shimabari, Roktim's photo): over a road passing under a highway bridge the highway stands OV_H m above the fields, its
- *  approaches come down at OV_GRADE; the road below stays at grade (tools/make_bogura_overpasses.py finds the places). */
-const OV_H = 8.5; // default deck height and ramp for an overpass entry without its own numbers (Shimabari)
-const OV_GRADE = 0.04;
-/** One overpass entry: [x, z, dx, dz, half length, ramp length, deck height]; the OSM-found ones have only 5 numbers (8.5 m, 212 m). */
-function ovRamp(o: readonly number[]): number { return o[5] ?? OV_H / OV_GRADE; }
-function ovH(o: readonly number[]): number { return o[6] ?? OV_H; }
-export function overpassRaise(x: number, z: number): number {
-  let best = 0;
-  for (const o of BOGURA_OVERPASSES) {
-    const half = o[4], ramp = ovRamp(o), H = ovH(o);
-    const ex = x - o[0], ez = z - o[1];
-    const u = Math.abs(ex * o[2] + ez * o[3]), v = Math.abs(ex * o[3] - ez * o[2]);
-    if (v > 60 || u > half + 3 + ramp) continue;
-    best = Math.max(best, H * (1 - Math.max(0, u - half - 3) / ramp));
-  }
-  return best;
-}
+ *  approaches come down at OV_GRADE; the road below stays at grade (tools/make_bogura_overpasses.py finds the places). The profile itself
+ *  lives in roads/OverpassShape.ts (shared with the road ribbon). */
+export { overpassRaise };
 
 /** 0..1: how much (x, z) is in an overpass's GROUND ZONE (Roktim, Shimabari: the bus stand area and every road there lie on the ground,
  *  only the overpass itself stands up as its own walled structure). 1 along the ramps and 100 m beyond, fading out over 150 m more. */
