@@ -28,7 +28,7 @@ import { FILL_PLACEMENTS } from '../buildings/PlacementsFill';
 import { BigWater } from './BigWater';
 import { RiverReconnect } from './RiverReconnect';
 import { CENTRE_ROADS } from '../roads/debug/RoadCentreData';
-import { boguraDem } from '../bogura/BoguraTerrain';
+import { boguraDem, overpassPadWeight } from '../bogura/BoguraTerrain';
 import { boguraWaterAt, makeWaterHit, waterGround } from '../bogura/water/BoguraWater';
 import { areaPad, satmathaPad } from '../bogura/areas/BoguraAreas';
 import { roadSurfaceAt } from '../bogura/RoadLift';
@@ -485,7 +485,7 @@ export class TerrainGenerator {
   /** Natural land only (hills, mountains, plains, cities, coast) - before rivers and lakes are carved in. */
   baseHeightAt(x: number, z: number): number {
     const n = this.noise;
-    if (Config.bogura.enabled) return boguraDem(x, z) + 0.35 * n.fbm(x * 0.02, z * 0.02, 2); // OUR BOGURA: real ground + a little micro relief
+    if (Config.bogura.enabled) return boguraDem(x, z) + 0.35 * n.fbm(x * 0.02, z * 0.02, 2) * (1 - overpassPadWeight(x, z)); // OUR BOGURA: real ground + a little micro relief
     const half = Config.world.size / 2;
 
     // Domain warping: bends all features so nothing looks grid-aligned.

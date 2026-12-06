@@ -3,6 +3,7 @@
  * every worker, chunk and collider. Game grid: x = UTM45N easting - 740000, z = 2746000 - northing.
  */
 import { AUX_GRID, DEM_B64, DEM_GRID, SDF_B64 } from './BoguraTerrainData';
+import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
 
 function decode(b64: string): Uint8Array {
   const s = atob(b64);
@@ -33,7 +34,7 @@ function demAt(i: number, j: number): number {
 }
 
 /** Ground height (m above sea) of the real DEM, Catmull-Rom bicubic (smooth, no 125 m facets). */
-export function boguraDem(x: number, z: number): number {
+function demRaw(x: number, z: number): number {
   const g = DEM_GRID;
   const u = (x - g.x0) / g.cell - 0.5, v = (z - g.z0) / g.cell - 0.5;
   const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
@@ -46,6 +47,39 @@ export function boguraDem(x: number, z: number): number {
     r += b[k] * (a[0] * demAt(i - 1, jj) + a[1] * demAt(i, jj) + a[2] * demAt(i + 1, jj) + a[3] * demAt(i + 2, jj));
   }
   return r;
+}
+
+// ---------- OVERPASS PAD (Roktim 2026-12-06: "overpass a terrain o flat na ... bridge and embankment smooth vabe mile nai")
+// The ground along every overpass (ramps + deck + 30 m, 45 m each side of the highway, then a 80 m fade) is ONE flat level: the DEM at the overpass
+// centre. So the ramp, the deck, the walls, the road below and the concrete under the bridge all stand on the same plane. Every user of boguraDem
+// (terrain, road lift, area pads, trees, buildings) sees it, and TerrainGenerator drops the micro relief there too (overpassPadWeight).
+const PAD_CORE_U = 30, PAD_CORE_V = 45, PAD_FADE = 80;
+const padH0: number[] = [];
+const sm = (a: number, b: number, x: number): number => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** 0..1: how much (x, z) lies on an overpass pad (1 = dead flat); [pad weight, pad level] of the strongest one in `PAD`. */
+const PAD = { w: 0, h: 0 };
+function padAt(x: number, z: number): void {
+  PAD.w = 0; PAD.h = 0;
+  for (let i = 0; i < BOGURA_OVERPASSES.length; i++) {
+    const o = BOGURA_OVERPASSES[i];
+    const ex = x - o[0], ez = z - o[1];
+    const reach = o[4] + 3 + (o[5] ?? 212.5) + PAD_CORE_U + PAD_FADE;
+    if (Math.abs(ex) > reach || Math.abs(ez) > reach) continue;
+    const u = Math.abs(ex * o[2] + ez * o[3]), v = Math.abs(ex * o[3] - ez * o[2]);
+    const U = o[4] + 3 + (o[5] ?? 212.5) + PAD_CORE_U;
+    const w = (1 - sm(U, U + PAD_FADE, u)) * (1 - sm(PAD_CORE_V, PAD_CORE_V + PAD_FADE, v));
+    if (w <= 0) continue;
+    if (padH0[i] === undefined) padH0[i] = demRaw(o[0], o[1]);
+    if (w > PAD.w) { PAD.w = w; PAD.h = padH0[i]; }
+  }
+}
+/** 0..1 weight of the overpass pad at (x, z) (TerrainGenerator scales its micro relief by 1 - this). */
+export function overpassPadWeight(x: number, z: number): number { padAt(x, z); return PAD.w; }
+/** Ground height (m above sea) of the real DEM, Catmull-Rom bicubic (smooth, no 125 m facets), flattened on the overpass pads. */
+export function boguraDem(x: number, z: number): number {
+  const h = demRaw(x, z);
+  padAt(x, z);
+  return PAD.w > 0 ? h + (PAD.h - h) * PAD.w : h;
 }
 
 /** Metres inside (+) / outside (-) the Bogura district boundary (about 50 m accurate, saturates at +-2.5 km). */

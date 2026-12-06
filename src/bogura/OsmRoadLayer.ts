@@ -56,6 +56,7 @@ function hash01(i: number, j: number): number {
 const RCC = col(0xb4b1a9);
 const CONCRETE = col(0xaaa79f);
 const UNDER = col(0xa8a59d); // the shoulder under a bridge
+const CC_UNDER = col(0xb3b0a8); // the cast concrete (CC) floor under an overpass deck
 const PARAPET = col(0xcfccc3);
 const PIER = col(0x9e9b93);
 const BR_RED = col(0xc8352b);
@@ -966,6 +967,17 @@ export class OsmRoadLayer {
       pr.st.quad1(U[3], U[2], U[1], U[0], CONCRETE);
       for (const o of [-0.75 * W, -0.25 * W, 0.25 * W, 0.75 * W]) {
         pr.st.box(mxk + nx * o, mzk + nz * o, (ya + yb) / 2 - DECK, (ux + uy) / 2, 0.24, len / 2, tx, tz, CONCRETE);
+      }
+      // CC FLOOR UNDER THE BRIDGE (Roktim 2026-12-06: "bridge er nicher serface CC dhalai"): the ground under the deck (and 0.4 m beyond each edge) is cast concrete;
+      // the ground there is the flat overpass pad (BoguraTerrain), so a thin slab 1.2 cm over it neither sinks nor floats; the road below lies on top of it
+      {
+        const E = W + 0.4;
+        const pt = (px: number, pz: number): number[] => [px, this.ground(px, pz) + 0.012, pz];
+        const A = pt(ax + nx * E, az + nz * E), B = pt(ax - nx * E, az - nz * E), C = pt(bx - nx * E, bz - nz * E), D = pt(bx + nx * E, bz + nz * E);
+        if (Math.max(A[1], B[1], C[1], D[1]) < Math.min(ya, yb) - 2) { // not on a ramp, where the ground IS the raised road top
+          pr.st.quad1(A, D, C, B, CC_UNDER);
+          pr.st.quad1(B, C, D, A, CC_UNDER);
+        }
       }
       // piers: a row of columns under a cap beam about every PIER_STEP m, not on the road below
       for (let s = Math.ceil((sAcc + 0.01) / PIER_STEP) * PIER_STEP; s < sAcc + len; s += PIER_STEP) {

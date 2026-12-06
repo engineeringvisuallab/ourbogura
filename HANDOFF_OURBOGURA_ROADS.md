@@ -135,3 +135,15 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
   beside service lanes 1 - 2 m higher. It was there BEFORE the 50% change.
 - Fix: `if ((L.town && L.c !== 0) || townAt(x, z))` : a highway main lane (c = 0) follows `townAt` per point like its service lane. After: both spots are flat across main + service lanes (19.4 / 19.5 m and 20.5 m).
 - Whole N5 scan every ~48 m: main lane vs service lane differ > 0.4 m at 10 of 262 places (was about 13 of ~130 at a coarser scan). Not looked at yet: probably the overpass / bridge ramps (by design) or junction pins. Check in the game.
+
+## 2026-12-06 Overpass: flat ground + CC floor under the bridge (Roktim: "overpass a terrain o flat na, bridge and embankment smooth vabe mile nai. r bridge er nicher serface CC dhalai")
+- Measured first (tsx + real tiles, overpass #6 at 13400/31915): the overpass road heights are the SAME as in the 2026-12-05 zip (deck 22.5 m, ramp down to 14.3 m), so the 50% road change did not break them.
+  What was not flat: the terrain itself (DEM changes 0.5 m along the ramps + `TerrainGenerator.sampleGround` adds 0.35 m micro relief).
+- `BoguraTerrain.ts`: `boguraDem` = raw DEM flattened on every overpass PAD: level = the DEM at the overpass centre, along u: half + 3 + ramp + 30 m, across v: 45 m, then an 80 m smooth fade
+  (`PAD_CORE_U/V`, `PAD_FADE`). New `overpassPadWeight(x, z)`. Everything that uses `boguraDem` (road lift, area pads, trees, buildings, terrain) sees the same plane.
+  After: ground is 14.02 m over +-300 m along the overpass at v = -40 / 0 / +40 (before: 13.6 - 14.4 plus noise).
+- `TerrainGenerator.ts` line ~488: the 0.35 m micro relief is multiplied by `1 - overpassPadWeight`, so the pad is dead flat.
+- `OsmRoadLayer.overpass()`: a cast-concrete (CC) floor under every deck piece (`CC_UNDER` 0xb3b0a8, deck width + 0.4 m each side, 1.2 cm over `ground()`, both faces), skipped where the ground is within 2 m of the deck (a ramp).
+- NOT checked in the game (no browser): look at the 13 overpasses (BoguraOverpassData, 0 - 12): flat ground, concrete floor under the deck (the road below must lie ON it, not be covered), and the seam deck <-> ramp walls (NOT changed, still the old design:
+  bridge piece width hw + 0.5 with parapets vs ramp deck e = asphalt + 0.8 with walls 2.6 m out). tsc is clean.
+- Found, NOT fixed: on overpass #6 the main-lane road surface has a pit at u = +210 m (11.2 m vs 14.3 ground, 17.4 / 14.6 beside it; 11.4 in the old zip too) and a small dip at u = -90 (13.7). Probably the railway blend in `topAt` (`railDist`) or a pinned junction node. Tell Roktim; check next.
