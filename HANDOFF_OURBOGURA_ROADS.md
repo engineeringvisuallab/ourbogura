@@ -94,3 +94,15 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - NOT done: no service-lane skipping in towns / at bus stands (the old tool did that), no bus-stand widening, no junction pads at the new highway; the numbered-road labels list (tools/bogura_road_numbers.json) still has the old H-xx keys (harmless).
 - DELETED (Roktim runs `delete_old_highway_files.bat`): `tools/make_bogura_highway.py` (old OSM highway generator; it would bring the old highways back). Pipeline step 1 above is replaced by
   `remove_bogura_highways.py` + `make_bogura_highway_kmz.py`. `make_bogura_overpasses.py` looks for overpasses on OSM highway lines (now gone): do NOT run it; BoguraOverpassData.ts is kept as it is.
+
+## 2026-12-06 Slope smoothness + overpass design (Roktim: "smoot hoy nai slope. triangle barate hobe. r overpass gula aktu monojog diye design koro")
+- SLOPE: the 1:2 highway embankment looked faceted on the 4 m terrain cells. `ChunkLoader.vertsFor`: a chunk that holds a highway or a service lane (`BoguraRoadNet.bigRoadNearBox`, margin 40 m,
+  result cached per chunk) is built with 256 vertices a side at LOD0 (2 m cells) and 128 at LOD1 (water chunks already did this). Other roads are unchanged. Cost: those chunks have 4x the triangles;
+  if the laptop gets hot, lower the numbers in `vertsFor` (192 / 96). Not done: rounding the crest / toe of the slope profile in `RoadLift` (SIDE = 0.5) - do that next if it is still not smooth.
+- OVERPASS (`OsmRoadLayer.overpass`, per carriageway bridge piece): deck 1.6 m deep = 0.45 m slab + deep edge beam + 4 girders under it; piers every ~18 m (was 10) with a 0.7 m cap beam under the girders;
+  outer edge = concrete parapet + steel pipe railing (2 rails, posts every 3 m); where two carriageways run side by side (`net.onAsphalt` beside the deck edge) the two parapets are replaced by ONE
+  concrete median barrier (0.95 m, flat top) with a street light pole every ~30 m (pole + double arm + 2 lamp heads, solid shapes only, no real light yet). The carriageway that runs along the
+  overpass direction (BoguraOverpassData dx, dz) draws the barrier.
+- APPROACH WALLS (`OsmRoadLayer.approachWalls`): RHD panel joints (dark thin lines, vertical every ~1.5 m, horizontal every 1.5 m) and a coping lip on top of the parapet. Colliders unchanged.
+- `npm ci` + `npx tsc --noEmit` is clean. NOT looked at in the game (no browser here): check an overpass from the road below (girders, piers, clearance 8.5 - 1.6 m), from the deck (railing, median barrier,
+  poles) and the walls; check the frame rate near the highway.

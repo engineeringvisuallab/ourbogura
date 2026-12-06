@@ -269,6 +269,27 @@ export class BoguraRoadNet {
     return best;
   }
 
+  /**
+   * True when a highway or a service lane (raised 3 - 7 m, with a long 1:2 embankment slope) passes within `margin` m of the box.
+   * The chunk loader builds such chunks finer (Roktim 2026-12-06: "smoot hoy nai slope. triangle barate hobe"): the 4 m terrain cells
+   * cut the crest and the toe of the slope into facets.
+   */
+  bigRoadNearBox(x0: number, z0: number, x1: number, z1: number, margin = 40): boolean {
+    const c0 = Math.floor((x0 - margin) / CELL), c1 = Math.floor((x1 + margin) / CELL);
+    const g0 = Math.floor((z0 - margin) / CELL), g1 = Math.floor((z1 + margin) / CELL);
+    for (let cz = g0; cz <= g1; cz++) {
+      for (let cx = c0; cx <= c1; cx++) {
+        const a = this.cells.get((cx + 8192) * 16384 + (cz + 8192));
+        if (!a) continue;
+        for (const s of a) {
+          const cls = this.roads[this.segRoad[s]].cls;
+          if (cls === 'hwy' || cls === 'sl') return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /** (x, z) is on the asphalt (+ margin m) of a numbered road. interior: not beside the very end of a piece (a road going on from there). */
   onAsphalt(x: number, z: number, margin = 0, interior = false): boolean {
     if (this.padAt(x, z, margin)) return true;

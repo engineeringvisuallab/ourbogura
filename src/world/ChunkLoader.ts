@@ -3,6 +3,7 @@ import { Q } from '../core/Quality';
 import type { ChunkRequest, ChunkResult, GrassRequest, GrassResult, WorldDensity } from '../workers/messages';
 import { chunkKey, chunkOriginX, chunkOriginZ } from './WorldGrid';
 import { boguraWaterNearBox } from '../bogura/water/BoguraWater';
+import { boguraRoadNet } from '../bogura/roads/BoguraRoadNet';
 import { j300Active } from '../roads/junction/J300Switch';
 
 /** OUR BOGURA: absolute URL of the OSM road tiles for the workers (undefined when the Bogura map is off). */
@@ -60,8 +61,18 @@ export class ChunkLoader implements IChunkLoader {
     if (lod > 1) return n;
     const S = Config.world.chunkSize;
     const x0 = chunkOriginX(cx), z0 = chunkOriginZ(cz);
-    return boguraWaterNearBox(x0, z0, x0 + S, z0 + S) ? (lod === 0 ? 256 : 128) : n;
+    if (boguraWaterNearBox(x0, z0, x0 + S, z0 + S)) return lod === 0 ? 256 : 128;
+    // HIGHWAY EMBANKMENT (Roktim 2026-12-06: "smoot hoy nai slope. triangle barate hobe"): a chunk with a highway or service lane gets 2 m cells (256 vertices a side)
+    // instead of 4 m, so the crest, the 1:2 slope and the toe are smooth, not faceted. Cached: the answer never changes.
+    const key = cx * 100003 + cz;
+    let big = this.bigRoad.get(key);
+    if (big === undefined) {
+      big = boguraRoadNet()?.bigRoadNearBox(x0, z0, x0 + S, z0 + S) ?? false;
+      this.bigRoad.set(key, big);
+    }
+    return big ? (lod === 0 ? 256 : 128) : n;
   }
+  private readonly bigRoad = new Map<number, boolean>();
 
   request(cx: number, cz: number, lod: number): Promise<ChunkResult> {
     const key = chunkKey(cx, cz);

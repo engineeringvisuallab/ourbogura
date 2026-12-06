@@ -64,6 +64,7 @@ const BR_KERB = col(0xb9b6ad);
 const BR_LAMP = col(0x6d7176);
 const RE_WALL = col(0xb8b2a4);
 const SLAB = col(0x9c9a94);
+const JOINT = col(0x8a857a); // overpass approach wall: the joints between the reinforced earth panels
 /** Satmatha mor (the round island at the centre of the seven-road junction pad, BoguraRoadData pad at (8.8, -2.2)). */
 const SATMATHA = { x: 8.8, z: -2.16 };
 const SAT_KERB = col(0xd9b23a);
@@ -774,6 +775,27 @@ export class OsmRoadLayer {
           };
           face(fa, fb, pa, pb, 0, RE_WALL); // the panel wall + parapet, outer face
           face(ta, tb, pa, pb, -0.25, PARAPET); // the parapet's inner face
+          // RHD panel joints on the outer face (Roktim: "overpass gula aktu monojog diye design koro"): thin dark lines, vertical every ~1.5 m, horizontal every 1.5 m up the wall
+          const jq = (u0: number, u1: number, h0: number, h1: number): void => {
+            const X0 = wa[0] + (wb[0] - wa[0]) * u0 + ox * 0.02, Z0 = wa[1] + (wb[1] - wa[1]) * u0 + oz * 0.02;
+            const X1 = wa[0] + (wb[0] - wa[0]) * u1 + ox * 0.02, Z1 = wa[1] + (wb[1] - wa[1]) * u1 + oz * 0.02;
+            pr.st.quad1([X0, fa + (fb - fa) * u0 + h0, Z0], [X1, fa + (fb - fa) * u1 + h0, Z1], [X1, fa + (fb - fa) * u1 + h1, Z1], [X0, fa + (fb - fa) * u0 + h1, Z0], JOINT);
+          };
+          const wallH = Math.min(pa - fa, pb - fb);
+          for (const u of [0, 0.5]) {
+            const X0 = wa[0] + (wb[0] - wa[0]) * u + ox * 0.02, Z0 = wa[1] + (wb[1] - wa[1]) * u + oz * 0.02;
+            const X1 = wa[0] + (wb[0] - wa[0]) * (u + 0.03) + ox * 0.02, Z1 = wa[1] + (wb[1] - wa[1]) * (u + 0.03) + oz * 0.02;
+            const y0a = fa + (fb - fa) * u, y0b = fa + (fb - fa) * (u + 0.03), y1a = pa + (pb - pa) * u, y1b = pa + (pb - pa) * (u + 0.03);
+            pr.st.quad1([X0, y0a, Z0], [X1, y0b, Z1], [X1, y1b, Z1], [X0, y1a, Z0], JOINT);
+          }
+          for (let h = 1.5; h < wallH - 0.6; h += 1.5) jq(0, 1, h, h + 0.04);
+          // coping: a lip a hand wide on top of the parapet
+          {
+            const L0 = [wa[0] + ox * 0.12, pa, wa[1] + oz * 0.12], L1 = [wb[0] + ox * 0.12, pb, wb[1] + oz * 0.12];
+            pr.st.quad1(L0, L1, [L1[0], pb + 0.12, L1[2]], [L0[0], pa + 0.12, L0[2]], CONCRETE);
+            pr.st.quad1([L0[0], pa + 0.12, L0[2]], [L1[0], pb + 0.12, L1[2]], [wb[0] - ox * 0.25, pb + 0.12, wb[1] - oz * 0.25], [wa[0] - ox * 0.25, pa + 0.12, wa[1] - oz * 0.25], CONCRETE);
+            pr.st.quad1([wa[0] - ox * 0.25, pa, wa[1] - oz * 0.25], [wb[0] - ox * 0.25, pb, wb[1] - oz * 0.25], [wb[0] - ox * 0.25, pb + 0.12, wb[1] - oz * 0.25], [wa[0] - ox * 0.25, pa + 0.12, wa[1] - oz * 0.25], CONCRETE);
+          }
           const T0 = [wa[0], pa, wa[1]], T1 = [wb[0], pb, wb[1]], T2 = [wb[0] - ox * 0.25, pb, wb[1] - oz * 0.25], T3 = [wa[0] - ox * 0.25, pa, wa[1] - oz * 0.25];
           pr.st.quad1(T0, T1, T2, T3, PARAPET);
           pr.st.quad1(T3, T2, T1, T0, PARAPET);
@@ -873,49 +895,94 @@ export class OsmRoadLayer {
     }
   }
 
-  /** ROAD OVERPASS (Shimabari): the highway bridge over a road: deck slab, parapets, piers clear of the road below, abutment walls. */
+  /**
+   * ROAD OVERPASS (Shimabari; Roktim 2026-12-06: "overpass gula aktu monojog diye design koro"): the highway bridge over a road.
+   * Deck slab on a deep edge beam + 4 girders under it, a cap beam on every pier row (piers about every 18 m, never on the road below),
+   * concrete parapet with a steel pipe railing on the outer edge, ONE shared concrete median barrier (with street light poles) where two
+   * carriageways run side by side, and an abutment wall at both ends.
+   */
   private overpass(L: OsmLine, pts: number[], hw: number, pr: Props): void {
     void L;
     const n = pts.length / 3;
-    const W = hw + 0.5, DECK = 1.2;
+    const W = hw + 0.5, DECK = 1.6, SLAB_T = 0.45, PIER_STEP = 18;
     const tot = Math.hypot(pts[(n - 1) * 3] - pts[0], pts[(n - 1) * 3 + 2] - pts[2]);
+    // the overpass this piece belongs to: its direction decides which of two side-by-side carriageways draws the shared median barrier
+    const cmx = (pts[0] + pts[(n - 1) * 3]) / 2, cmz = (pts[2] + pts[(n - 1) * 3 + 2]) / 2;
+    let ov: readonly number[] | null = null, bd = 1e9;
+    for (const o of BOGURA_OVERPASSES) { const d = Math.hypot(cmx - o[0], cmz - o[1]); if (d < bd) { bd = d; ov = o; } }
     let sAcc = 0, lastPier = 0;
     for (let k = 0; k + 1 < n; k++) {
       const ax = pts[k * 3], az = pts[k * 3 + 2], bx = pts[k * 3 + 3], bz = pts[k * 3 + 5];
       const len = Math.hypot(bx - ax, bz - az) || 1, tx = (bx - ax) / len, tz = (bz - az) / len, nx = -tz, nz = tx;
       const ya = pts[k * 3 + 1] + LIFT, yb = pts[k * 3 + 4] + LIFT;
+      const mxk = (ax + bx) / 2, mzk = (az + bz) / 2;
       // driving surface collider
       const v0 = pr.deck.length / 3;
       pr.deck.push(ax + nx * W, ya, az + nz * W, ax - nx * W, ya, az - nz * W, bx + nx * W, yb, bz + nz * W, bx - nx * W, yb, bz - nz * W);
       pr.deckIdx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
       for (const sd of [1, -1]) {
+        // another carriageway lies right beside this deck edge (the median side of a divided highway)
+        const inner = !!this.net?.onAsphalt(mxk + nx * sd * (W + 0.8), mzk + nz * sd * (W + 0.8), 0);
         const ex = nx * W * sd, ez = nz * W * sd, ix = nx * (W - 0.3) * sd, iz = nz * (W - 0.3) * sd;
-        pr.st.quad1([ax + ex, ya, az + ez], [bx + ex, yb, bz + ez], [bx + ex, yb + 0.9, bz + ez], [ax + ex, ya + 0.9, az + ez], PARAPET);
-        pr.st.quad1([ax + ex, ya + 0.9, az + ez], [bx + ex, yb + 0.9, bz + ez], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
-        pr.st.quad1([ax + ix, ya, az + iz], [bx + ix, yb, bz + iz], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
-        pr.walls.push([ax + ex - nx * 0.15 * sd, az + ez - nz * 0.15 * sd, bx + ex - nx * 0.15 * sd, bz + ez - nz * 0.15 * sd, Math.min(ya, yb) - 0.2, 1.15]);
-        pr.st.quad1([ax + ex, ya - DECK, az + ez], [bx + ex, yb - DECK, bz + ez], [bx + ex, yb, bz + ez], [ax + ex, ya, az + ez], CONCRETE); // slab edge
+        if (inner) {
+          // ONE median barrier for the two decks (drawn by the carriageway that runs along the overpass direction), 0.95 m concrete with a flat top
+          if (!ov || tx * ov[2] + tz * ov[3] > 0) {
+            const bw = 0.3;
+            pr.st.box(ax + (bx - ax) / 2 + ex, az + (bz - az) / 2 + ez, Math.min(ya, yb), Math.max(ya, yb) + 0.95, bw, len / 2, tx, tz, PARAPET);
+            const y0b = ya + 0.95, y1b = yb + 0.95;
+            pr.st.quad1([ax + ex + nx * bw, y0b, az + ez + nz * bw], [bx + ex + nx * bw, y1b, bz + ez + nz * bw], [bx + ex - nx * bw, y1b, bz + ez - nz * bw], [ax + ex - nx * bw, y0b, az + ez - nz * bw], PARAPET);
+            pr.walls.push([ax + ex, az + ez, bx + ex, bz + ez, Math.min(ya, yb) - 0.2, 1.15]);
+            // street light poles on the median barrier every ~30 m: a pole with a double arm and two lamp heads
+            for (let s = Math.ceil((sAcc + 0.01) / 30) * 30; s < sAcc + len; s += 30) {
+              if (s < 6 || s > tot - 6) continue;
+              const u = (s - sAcc) / len, px = ax + (bx - ax) * u + ex, pz = az + (bz - az) * u + ez, py = ya + (yb - ya) * u + 0.95;
+              pr.st.box(px, pz, py, py + 9, 0.09, 0.09, tx, tz, STEEL_DARK);
+              pr.st.box(px, pz, py + 8.85, py + 9.0, 1.7, 0.05, tx, tz, STEEL_DARK);
+              for (const o of [-1.7, 1.7]) pr.st.box(px + nx * o, pz + nz * o, py + 8.7, py + 8.85, 0.28, 0.14, tx, tz, STEEL);
+            }
+          }
+        } else {
+          pr.st.quad1([ax + ex, ya, az + ez], [bx + ex, yb, bz + ez], [bx + ex, yb + 0.9, bz + ez], [ax + ex, ya + 0.9, az + ez], PARAPET);
+          pr.st.quad1([ax + ex, ya + 0.9, az + ez], [bx + ex, yb + 0.9, bz + ez], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
+          pr.st.quad1([ax + ix, ya, az + iz], [bx + ix, yb, bz + iz], [bx + ix, yb + 0.9, bz + iz], [ax + ix, ya + 0.9, az + iz], PARAPET);
+          pr.walls.push([ax + ex - nx * 0.15 * sd, az + ez - nz * 0.15 * sd, bx + ex - nx * 0.15 * sd, bz + ez - nz * 0.15 * sd, Math.min(ya, yb) - 0.2, 1.15]);
+          // steel pipe railing on the parapet: two rails and a post about every 3 m
+          const rx = nx * (W - 0.15) * sd, rz = nz * (W - 0.15) * sd;
+          for (const [h0, h1] of [[1.2, 1.26], [1.5, 1.56]]) {
+            pr.st.quad1([ax + rx, ya + h0, az + rz], [bx + rx, yb + h0, bz + rz], [bx + rx, yb + h1, bz + rz], [ax + rx, ya + h1, az + rz], STEEL);
+          }
+          const np = Math.max(1, Math.round(len / 3));
+          for (let q = 0; q < np; q++) {
+            const u = q / np, px = ax + (bx - ax) * u + rx, pz = az + (bz - az) * u + rz, py = ya + (yb - ya) * u;
+            pr.st.box(px, pz, py + 0.9, py + 1.56, 0.04, 0.04, tx, tz, STEEL);
+          }
+          pr.st.quad1([ax + ex, ya - DECK, az + ez], [bx + ex, yb - DECK, bz + ez], [bx + ex, yb, bz + ez], [ax + ex, ya, az + ez], CONCRETE); // deep edge beam (fascia)
+        }
       }
-      // underside of the slab (seen from the road below)
-      const U = [[ax + nx * W, ya - DECK, az + nz * W], [bx + nx * W, yb - DECK, bz + nz * W], [bx - nx * W, yb - DECK, bz - nz * W], [ax - nx * W, ya - DECK, az - nz * W]];
+      // underside of the slab (seen from the road below) and four girders along the span under it
+      const ux = ya - SLAB_T, uy = yb - SLAB_T;
+      const U = [[ax + nx * W, ux, az + nz * W], [bx + nx * W, uy, bz + nz * W], [bx - nx * W, uy, bz - nz * W], [ax - nx * W, ux, az - nz * W]];
       pr.st.quad1(U[0], U[1], U[2], U[3], CONCRETE);
       pr.st.quad1(U[3], U[2], U[1], U[0], CONCRETE);
-      // piers (a row across the deck) every ~10 m, not on the road below
-      const step = 10;
-      for (let s = Math.ceil((sAcc + 0.01) / step) * step; s < sAcc + len; s += step) {
-        if (s < 3 || s > tot - 3 || s - lastPier < step - 0.5) continue;
+      for (const o of [-0.75 * W, -0.25 * W, 0.25 * W, 0.75 * W]) {
+        pr.st.box(mxk + nx * o, mzk + nz * o, (ya + yb) / 2 - DECK, (ux + uy) / 2, 0.24, len / 2, tx, tz, CONCRETE);
+      }
+      // piers: a row of columns under a cap beam about every PIER_STEP m, not on the road below
+      for (let s = Math.ceil((sAcc + 0.01) / PIER_STEP) * PIER_STEP; s < sAcc + len; s += PIER_STEP) {
+        if (s < 3 || s > tot - 3 || s - lastPier < PIER_STEP - 0.5) continue;
         const u = (s - sAcc) / len, px = ax + (bx - ax) * u, pz = az + (bz - az) * u, y1 = ya + (yb - ya) * u - DECK;
         let clear = true;
         for (const o of [-W + 1, 0, W - 1]) if (this.net?.onAsphalt(px + nx * o, pz + nz * o, 1.5)) clear = false;
         if (!clear) continue;
         lastPier = s;
-        for (const o of [-W + 1.2, 0, W - 1.2]) {
+        for (const o of [-W + 1.4, 0, W - 1.4]) {
           const qx = px + nx * o, qz = pz + nz * o, g = this.ground(qx, qz) - 0.3;
-          if (y1 - g < 1) continue;
-          pr.st.box(qx, qz, g, y1, 0.45, 0.45, tx, tz, PIER);
-          pr.boxes.push([qx, qz, g, y1, 0.45, 0.45, tx, tz]);
+          if (y1 - 0.7 - g < 1) continue;
+          pr.st.box(qx, qz, g, y1 - 0.7, 0.5, 0.5, tx, tz, PIER);
+          pr.boxes.push([qx, qz, g, y1 - 0.7, 0.5, 0.5, tx, tz]);
         }
-        pr.st.box(px, pz, y1 - 0.6, y1, W - 0.3, 0.6, tx, tz, CONCRETE); // pier cap across the deck
+        pr.st.box(px, pz, y1 - 0.7, y1, W - 0.3, 0.6, tx, tz, CONCRETE); // pier cap beam across the deck
+        pr.st.quad1([px + nx * (W - 0.3) - tx * 0.6, y1 - 0.7, pz + nz * (W - 0.3) - tz * 0.6], [px + nx * (W - 0.3) + tx * 0.6, y1 - 0.7, pz + nz * (W - 0.3) + tz * 0.6], [px - nx * (W - 0.3) + tx * 0.6, y1 - 0.7, pz - nz * (W - 0.3) + tz * 0.6], [px - nx * (W - 0.3) - tx * 0.6, y1 - 0.7, pz - nz * (W - 0.3) - tz * 0.6], CONCRETE);
       }
       sAcc += len;
     }
