@@ -1,5 +1,5 @@
 """Our Bogura: HIGHWAYS FROM KMZ CENTRE LINES (Roktim 2026-12-06: "ami highway centerline dibo, tumi section onujai center er 2 pase 2 ta line
-r 2 paser 2 ta service lane, alada shape"). Every tools/highway/*.kmz = one highway (the first LineString = its centre line).
+r 2 paser 2 ta service lane, alada shape"). Every tools/highway/*.kmz = one highway. ALL its LineStrings are joined (end to end, any order / direction, gaps up to JOIN_GAP m) into ONE centre line = one merged shape, never cut (Roktim 2026-12-06: "natore bogura 1ta, bogura noagaon 1ta merged shape, kata kata na").
 Run tools/remove_bogura_highways.py first (once). Re-runnable: the highways made here are dropped and made again.
 Section (Roktim's real N5 data, from the axis outwards): median 1 m (0.5 each side) | carriageway 10 m | gap 3 m | service lane 5 m (same level as the road).
   carriageway centre = 5.5 m from the axis, service lane centre = 16.0 m from the axis.
@@ -19,7 +19,10 @@ SEC_HWY = [10.5, 0.5, 3.65, 2.2, 2]; SEC_SL = [2.5, 0, 2.5, 0, 1]
 SH_HWY, SH_SL = 3.0, 2.0
 STEP = 20.0
 # highway name / number by file name (extend here for the next highways)
-NAMES = {'dhaka_bogura_highway': ('Dhaka - Bogura Highway', 'N5')}
+JOIN_GAP = 400.0   # a KMZ drawn in pieces: the next piece may start up to this far (m) from the end of the chain
+NAMES = {'dhaka_bogura_highway': ('Dhaka - Bogura Highway', 'N5'),
+         'natore_bogura_highway': ('Natore - Bogura Highway', 'N6'),
+         'bogura_naogaon_highway': ('Bogura - Naogaon Highway', 'N507')}
 
 t = open(ROOT + '/src/bogura/BoguraTerrainData.ts').read()
 O = re.search(r'BOGURA_ORIGIN_UTM45 = \{ e: (\d+), n: (\d+) \}', t); E0, N0 = float(O.group(1)), float(O.group(2))
@@ -42,15 +45,46 @@ def kml_text(p):
     z = zipfile.ZipFile(p); n = [n for n in z.namelist() if n.lower().endswith('.kml')]
     return z.read('doc.kml' if 'doc.kml' in n else n[0]).decode('utf-8')
 
-def read_centre(p):
-    root = ET.fromstring(kml_text(p).encode('utf-8'))
-    best = None
+def kml_lines(p):
+    """Every LineString of the KMZ as an array of (x, z) in the game grid (Polygons / Points are ignored)."""
+    root = ET.fromstring(kml_text(p).encode('utf-8')); out = []
     for el in root.iter():
-        if el.tag.split('}')[-1] != 'coordinates': continue
-        q = [list(map(float, s.split(',')[:2])) for s in (el.text or '').split() if s.count(',') >= 1]
-        if len(q) >= 2 and (best is None or len(q) > len(best)): best = q
-    a = np.array(best); x, y = to_utm(a[:, 0], a[:, 1])
-    return np.stack([x - E0, N0 - y], 1)
+        if el.tag.split('}')[-1] != 'LineString': continue
+        for c in el.iter():
+            if c.tag.split('}')[-1] != 'coordinates': continue
+            q = [list(map(float, s.split(',')[:2])) for s in (c.text or '').split() if s.count(',') >= 1]
+            if len(q) >= 2:
+                a = np.array(q); x, y = to_utm(a[:, 0], a[:, 1]); out.append(np.stack([x - E0, N0 - y], 1))
+    return out
+
+def merge_lines(L):
+    """Join the pieces into ONE polyline: start with the longest, then repeatedly add the piece whose end / start is nearest to
+    either end of the chain (flipped if needed), as long as the gap is <= JOIN_GAP. Returns (chain, [pieces left out])."""
+    ln = lambda P: float(np.hypot(*np.diff(P, axis=0).T).sum())
+    rest = sorted(L, key=ln, reverse=True); chain = rest.pop(0)
+    while rest:
+        best = None
+        for k, Q in enumerate(rest):
+            for end in (0, 1):                    # which end of the chain
+                for fl in (0, 1):                 # Q as it is / flipped
+                    c = chain[-1] if end else chain[0]
+                    q0 = Q[::-1][0] if fl else Q[0]
+                    d = float(np.hypot(*(c - q0)))
+                    if best is None or d < best[0]: best = (d, k, end, fl)
+        d, k, end, fl = best
+        if d > JOIN_GAP: break
+        Q = rest.pop(k)
+        # Q starts at the chain end (fl = 0 -> Q as it is for the tail; for the head Q must END at the chain start)
+        if end == 1: Q = Q[::-1] if fl else Q; chain = np.concatenate([chain, Q[1:] if d < 1 else Q])
+        else:        Q = Q if fl else Q[::-1]; chain = np.concatenate([Q[:-1] if d < 1 else Q, chain])
+    return chain, rest
+
+def read_centre(p):
+    L = kml_lines(p)
+    chain, left = merge_lines(L)
+    print('  KMZ', os.path.basename(p), len(L), 'line(s) ->', 1 if not left else '1 + %d NOT joined (gap > %d m)' % (len(left), JOIN_GAP))
+    for Q in left: print('    left out: %d points, from (%d, %d) to (%d, %d)' % (len(Q), Q[0][0], Q[0][1], Q[-1][0], Q[-1][1]))
+    return chain
 
 def chaikin(P, it=2):
     for _ in range(it):

@@ -111,3 +111,12 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - `tools/highway/Dhaka_Bogura_Highway.kmz` is now the new file (a longer version of the first one, same start at Chandaikona (14590, 33941)); the new end is (2188, 7321), near Majhira bazar. 31.4 km, 480 KMZ points, min radius about 180 m.
   `python3 tools/make_bogura_highway_kmz.py` was run again (replaces its own earlier output). 3 overpasses lie on it (6 carriageway bridge pieces).
 - Still removed and NOT in any KMZ yet: Natore - Bogura highway, Naogaon - Bogura highway, Rangpur / Joypurhat and every other highway. Roktim adds them one KMZ at a time (put the file in tools/highway/, add its name to NAMES in the tool).
+
+## 2026-12-06 Natore - Bogura and Bogura - Naogaon highways: ONE merged shape each (Roktim: "natore bogura k 1ta and bogura noagaon road k 1ta merged shape baniye rakho. kata kata na.")
+- `tools/make_bogura_highway_kmz.py` now joins ALL LineStrings of a KMZ into ONE centre line (`kml_lines` + `merge_lines`): longest piece first, then the piece nearest to either end of the chain
+  (flipped if needed), gap up to `JOIN_GAP` = 400 m. Any order / direction works. Pieces that stay farther than that are printed ("left out") and NOT used. Before, only the longest LineString was read, so a KMZ drawn in pieces came out cut.
+  Tested on a copy of the Dhaka - Bogura KMZ cut into 4 shuffled / reversed pieces: the merged axis is identical (0.0 m difference).
+- Result per highway = ONE `hwy` road in BoguraRoadData.ts (one axis) + 2 service lanes + 2 carriageway lines, as for the N5. The tile pieces (600 m chunks, bridge spans) are only internal rendering chunks.
+- `NAMES` now has: `natore_bogura_highway` = "Natore - Bogura Highway" (N6), `bogura_naogaon_highway` = "Bogura - Naogaon Highway" (N507). Number labels are placeholders: Roktim can tell the real ones.
+- NOT built yet: the two KMZ files are NOT in the project (tools/highway has only Dhaka_Bogura_Highway.kmz) and the old OSM lines were removed on purpose. To make them: put `Natore_Bogura_Highway.kmz` and
+  `Bogura_Naogaon_Highway.kmz` into `tools/highway/`, then `python3 tools/make_bogura_highway_kmz.py` (re-runnable). The file name (lower case) must match the NAMES key, else the name becomes the file name and the number HW-xxxxxx.
