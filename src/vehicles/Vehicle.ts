@@ -759,6 +759,7 @@ export class Vehicle implements OrbitTarget {
     const av = Math.abs(v);
     const skid = s.skid;
     let target = 0;
+    let lock = s.maxSteer;
     if (s.balance) {
       target = this.bikeSteer(clamp(inp.steer, -1, 1), v, dt);
     } else if (!skid) {
@@ -766,9 +767,15 @@ export class Vehicle implements OrbitTarget {
       // two-wheelers (balance) keep the old, careful values: a quick steering change makes the bike fall over
       const maxAngle = Math.max(s.balance ? 0.03 : 0.05, Math.min(s.maxSteer / (1 + Math.pow(av / (s.balance ? 16 : 24), 2)), gripCap));
       target = clamp(inp.steer, -1, 1) * maxAngle;
+      lock = maxAngle;
     }
-    // keyboard steering is on / off: the wheels must follow within ~0.1 s, otherwise a tap on A / D turns the car only slowly
-    const rate = s.balance ? (Math.abs(target) > Math.abs(this.steerAngle) ? 3.2 : 5.0) : Math.abs(target) > Math.abs(this.steerAngle) ? 6.0 : 7.0;
+    // REAL STEERING FEEL (2026-12-07, Roktim: "real a jemon ghurale hothat ghurbe seta ase kina"): a driver needs ~0.3 s to wind
+    // the wheel to full lock, and the wheel returns to centre a bit quicker (self-aligning). Before, any lock was reached in
+    // ~0.05-0.1 s, so a tap on A / D jerked the car. The rate is a share of the current lock, so it feels the same at any speed.
+    const winding = Math.abs(target) > Math.abs(this.steerAngle) && Math.sign(target) === Math.sign(this.steerAngle || target);
+    const rate = s.balance
+      ? (Math.abs(target) > Math.abs(this.steerAngle) ? 3.2 : 5.0)
+      : Math.max(0.25, lock / (winding ? 0.3 : 0.18));
     this.steerAngle += clamp(target - this.steerAngle, -rate * dt, rate * dt);
 
     // ---- apply to wheels ----

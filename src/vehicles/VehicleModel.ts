@@ -39,6 +39,8 @@ interface Section {
   ht: number;
   r: number;
   rb?: number;
+  /** sideways offset of the section centre (thin side walls of a hollow body) */
+  cx?: number;
 }
 
 /** Linear interpolation of a section table at `z`. */
@@ -238,14 +240,14 @@ const PICK_LOWER: Section[] = [
 
 /** Cargo truck cab-over cab: painted lower shell, glass band, roof. */
 const TRUCK_CAB_LOW: Section[] = [
-  { z: 3.15, w: 1.25, hb: 1.0, ht: 2.0, r: 0.08, rb: 0.05 },
-  { z: 4.95, w: 1.25, hb: 1.0, ht: 2.0, r: 0.08, rb: 0.05 },
-  { z: 5.1, w: 1.2, hb: 1.05, ht: 1.98, r: 0.1, rb: 0.08 },
+  { z: 3.15, w: 1.25, hb: 1.0, ht: 1.8, r: 0.08, rb: 0.05 },
+  { z: 4.95, w: 1.25, hb: 1.0, ht: 1.8, r: 0.08, rb: 0.05 },
+  { z: 5.1, w: 1.2, hb: 1.05, ht: 1.78, r: 0.1, rb: 0.08 },
 ];
 const TRUCK_CAB_GLASS: Section[] = [
-  { z: 3.18, w: 1.22, hb: 2.0, ht: 2.88, r: 0.08, rb: 0.02 },
-  { z: 4.92, w: 1.22, hb: 2.0, ht: 2.88, r: 0.08, rb: 0.02 },
-  { z: 5.06, w: 1.2, hb: 2.0, ht: 2.3, r: 0.03, rb: 0.02 },
+  { z: 3.18, w: 1.22, hb: 1.8, ht: 2.88, r: 0.08, rb: 0.02 },
+  { z: 4.92, w: 1.22, hb: 1.8, ht: 2.88, r: 0.08, rb: 0.02 },
+  { z: 5.06, w: 1.2, hb: 1.8, ht: 2.3, r: 0.03, rb: 0.02 },
 ];
 const TRUCK_CAB_ROOF: Section[] = [
   { z: 3.12, w: 1.27, hb: 2.86, ht: 3.0, r: 0.1, rb: 0.01 },
@@ -337,8 +339,9 @@ export class VehicleModel {
 
   /** Dark tinted, glossy window glass (you still see the people inside). */
   private carGlass(): THREE.MeshPhysicalMaterial {
-    const m = this.pbr(0x08121a, { metalness: 0.2, roughness: 0.03, transparent: true, opacity: 0.74, envMapIntensity: 1.9 });
-    m.userData.baseOpacity = 0.74;
+    // clear glass with a light blue-grey tint (Roktim 2026-12-07: the dark glass looked like a solid wall: you must see the people inside)
+    const m = this.pbr(0x8fa6b4, { metalness: 0, roughness: 0.02, transparent: true, opacity: 0.28, envMapIntensity: 0.9, depthWrite: false });
+    m.userData.baseOpacity = 0.28;
     this.glassMats.push(m);
     return m;
   }
@@ -491,7 +494,27 @@ export class VehicleModel {
     arc(w - rt, sec.ht - rt, rt, 0);
     arc(-(w - rt), sec.ht - rt, rt, Math.PI / 2);
     arc(-(w - rb), sec.hb + rb, rb, Math.PI);
+    if (sec.cx) for (const q of pts) q[0] += sec.cx;
     return pts;
+  }
+
+  /**
+   * HOLLOW BODY (Roktim 2026-12-07: "bhitore akta mesh er moto"): a closed loft was a solid block up to the window line, so from outside the
+   * cabin looked like a table top and the people inside could not be seen. The cabin part (z0 .. z1) is now an open shell: two thin side
+   * walls (doors) and a floor; only the part in front of z1 (bonnet / nose) and behind z0 (boot) stay closed (their end caps are the
+   * firewall and the rear bulkhead).
+   */
+  private hollowLoft(t: Section[], z0: number, z1: number, m: THREE.Material, stage: ModelPart['stage'] = 0, floorH = 0.08): void {
+    const front = [sectionAt(t, z1), ...t.filter((q) => q.z > z1 + 0.005)];
+    const rear = [...t.filter((q) => q.z < z0 - 0.005), sectionAt(t, z0)];
+    this.loft(front.length >= 2 ? front : [sectionAt(t, z1 - 0.04), sectionAt(t, z1)], m, stage);
+    this.loft(rear.length >= 2 ? rear : [sectionAt(t, z0), sectionAt(t, z0 + 0.04)], m, stage);
+    const mid = [sectionAt(t, z0), ...t.filter((q) => q.z > z0 && q.z < z1), sectionAt(t, z1)];
+    const th = 0.035;
+    for (const sx of [-1, 1]) {
+      this.loft(mid.map((q) => ({ z: q.z, w: th, cx: sx * (q.w - th), hb: q.hb, ht: q.ht, r: Math.min(0.03, q.r), rb: Math.min(0.03, q.rb ?? q.r) })), m, stage);
+    }
+    this.loft(mid.map((q) => ({ z: q.z, w: q.w - 0.02, hb: q.hb, ht: q.hb + floorH, r: 0.02, rb: q.rb ?? q.r })), m, stage); // floor pan
   }
 
   /**
@@ -744,7 +767,7 @@ export class VehicleModel {
     const H = (h: number) => this.gy + h; // height above ground -> chassis-local y
 
     // ---- shell: lower body + greenhouse (glass) + roof ----
-    this.loft(smoothSections(SEDAN_LOWER, 34), paint, 0);
+    this.hollowLoft(smoothSections(SEDAN_LOWER, 34), -1.25, 0.82, paint, 0, 0.12);
     this.loft(smoothSections(SEDAN_CABIN, 16), glass, 4);
     // roof: a 10 cm thick hat over the top of the glass (a little wider than the glass = roof edge), with the header rails
     const roof: Section[] = [-1.12, -0.9, -0.7, -0.1, 0.3, 0.34].map((z) => {
@@ -826,7 +849,7 @@ export class VehicleModel {
     this.box(0.09, 0.06, 0.12, chrome, 0.5, H(0.29), -2.2, 2); // exhaust tip
 
     // ---- interior seen through the glass ----
-    this.box(1.3, 0.02, 1.75, interior, 0, H(0.905), -0.2, 4); // floor / seat tops
+    this.box(1.6, 0.02, 2.0, interior, 0, H(0.33), -0.2, 4); // carpet on the floor pan
     this.buildCockpit(); // dash, live speedometer, steering wheel, seats, windscreen, wipers, headliner, mirror
 
     // ---- real car inside: seat cushions, console, gear lever, hand brake, steering column, gauges, screen, vents, door trim, mirror, dome light ----
@@ -2226,7 +2249,7 @@ export class VehicleModel {
     const chrome = this.chromeMat();
     // REAL PICKUP (2026-12-07, like the double-cab pickups on Bangladeshi roads): one smooth painted body from the cab back wall to the nose:
     // doors, front wings and a bonnet that drops a little to a rounded nose (it used to be a box on a box)
-    this.loft(smoothSections(PICK_LOWER, 26), paint, 0);
+    this.hollowLoft(smoothSections(PICK_LOWER, 26), -0.44, 1.0, paint, 0, 0.1);
     this.loft(smoothSections(PICK_LOWER.filter((q) => q.z >= 1.05).map((q) => ({ z: q.z, w: q.w - 0.06, hb: q.ht + 0.012 - 0.03, ht: q.ht + 0.012, r: 0.03 })), 12), paint, 3); // bonnet panel
     this.loft(PICK_CABIN, glass, 4);
     for (const sx of [1, -1]) {
@@ -2361,14 +2384,14 @@ export class VehicleModel {
     for (const z of [zc - 2.6, zc - 1.3, zc, zc + 1.3, zc + 2.6]) for (const sx of [-1, 1]) this.boxG(0.02, 0.5, 0.025, rope, sx * (W / 2 + 0.035), 2.45, z);
     const H = (h: number) => this.gy + h;
     const interior = this.cabin(0x2d3136);
-    this.loft(TRUCK_CAB_LOW, cab, 0); // cab: painted lower shell, glass band, roof
+    this.hollowLoft(TRUCK_CAB_LOW, 3.15, 4.95, cab, 0, 0.2); // cab: painted lower shell (hollow), glass band, roof
     this.loft(TRUCK_CAB_GLASS, glass, 4);
     this.loft(TRUCK_CAB_ROOF, cab, 3);
     for (const sx of [1, -1]) {
       this.box(0.1, 0.28, 0.16, dark, sx * 1.4, H(2.3), 4.95, 3); // big mirror
       this.box(0.04, 0.5, 0.04, dark, sx * 1.33, H(2.3), 4.95, 3);
-      this.box(0.012, 0.05, 0.2, trim, sx * 1.255, H(1.65), 4.3, 3); // door handle
-      this.box(0.006, 0.9, 0.012, dark, sx * 1.255, H(1.5), 3.65, 0); // door seam
+      this.box(0.012, 0.05, 0.2, trim, sx * 1.255, H(1.5), 4.3, 3); // door handle
+      this.box(0.006, 0.75, 0.012, dark, sx * 1.255, H(1.4), 3.65, 0); // door seam
       this.box(0.3, 0.05, 0.3, trim, sx * 1.15, H(0.9), 4.45, 1); // cab step
     }
     this.box(2.3, 0.04, 1.9, interior, 0, H(1.2), 4.1, 4); // cab floor
