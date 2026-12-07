@@ -176,6 +176,10 @@ export class BoguraRoadNet {
       for (let i = 0; i < n; i++) halfAt[i] = d.tp[0] + ((d.tp[1] - d.tp[0]) * cum[i]) / (cum[n - 1] || 1);
     }
     const K = KIND[d.cls];
+    // KACHA (mati) ROAD (Roktim 2026-12-07: "mati r asphalt road"): a narrow village track is earth, and about a third of the other
+    // village roads (picked by a hash of the first point, so the same road is always earth)
+    const h = Math.abs(Math.sin(xs[0] * 12.9898 + zs[0] * 78.233) * 43758.5453) % 1;
+    const earth = d.cls === 'village' && !d.tp && !footRoad(d, xs, zs) && (d.sec[0] <= 1.5 || (d.sec[0] <= 1.85 && h < 0.33));
     const piece: BoguraPiece = {
       id: this.roads.length,
       tier: K.tier,
@@ -188,7 +192,8 @@ export class BoguraRoadNet {
       laneW,
       shyOuter,
       planHalfWidth: halfWidth,
-      shoulder: footRoad(d, xs, zs) ? FOOT_SHOULDER : d.sh ?? SHOULDER[d.cls],
+      earth,
+      shoulder: earth ? 0.6 : footRoad(d, xs, zs) ? FOOT_SHOULDER : d.sh ?? SHOULDER[d.cls],
       lanes: lanesPerDir * 2,
       speedKmh: K.kmh,
       maxGrade: 0.06,

@@ -94,6 +94,28 @@ const FRAG_COLOR = /* glsl */ `
   float n = evcRdNoise(vec2(u * 1.7, s * 0.9)) * 0.6 + evcRdNoise(vec2(u * 6.0, s * 3.5)) * 0.4;
   // ONE asphalt colour for every road type AND the junction pads (and the far-LOD terrain road, see TerrainMaterial): only the wear detail differs.
   vec3 asphaltBase = ${BOG ? 'vec3(0.37, 0.37, 0.38) + n * 0.03' : 'vec3(0.46, 0.47, 0.48) + n * 0.025'};
+  ${BOG ? `{
+    // REAL ASPHALT (Roktim 2026-12-07): stone aggregate grain up close, darker tar-sealed cracks, patched repairs, pale worn / dusty
+    // stretches and oil stains. The fine detail fades with distance so nothing shimmers.
+    float near = 1.0 - smoothstep(12.0, 45.0, vRdDist);
+    float mid = 1.0 - smoothstep(60.0, 220.0, vRdDist);
+    float g1 = evcRdHash(floor(vec2(u, s) * 38.0));
+    float g2 = evcRdHash(floor(vec2(u, s) * 17.0) + 7.0);
+    asphaltBase *= 1.0 + ((g1 - 0.5) * 0.16 + (g2 - 0.5) * 0.08) * near;
+    asphaltBase += vec3(0.05) * step(0.965, g1) * near;
+    float wear = evcRdNoise(vec2(u * 0.35 + 3.0, s * 0.045));
+    asphaltBase = mix(asphaltBase, vec3(0.47, 0.46, 0.44), smoothstep(0.55, 0.85, wear) * 0.45);
+    vec2 pc = floor(vec2(u * 0.55, s * 0.18));
+    float ph = evcRdHash(pc + 31.0);
+    vec2 pf = fract(vec2(u * 0.55, s * 0.18));
+    float patchM = step(0.86, ph) * step(0.12, pf.x) * step(pf.x, 0.88) * step(0.15, pf.y) * step(pf.y, 0.8);
+    asphaltBase = mix(asphaltBase, vec3(0.25, 0.25, 0.26) + n * 0.03, patchM * 0.85);
+    float cr = abs(evcRdNoise(vec2(u * 1.3 + 17.0, s * 0.42)) - 0.5);
+    float crk = (1.0 - smoothstep(0.006, 0.018, cr)) * smoothstep(0.45, 0.7, evcRdNoise(vec2(s * 0.05, u * 0.2 + 9.0)));
+    asphaltBase *= 1.0 - crk * 0.45 * mid;
+    float oil = evcRdNoise(vec2(u * 1.1 + 40.0, s * 0.33));
+    asphaltBase *= 1.0 - smoothstep(0.78, 0.9, oil) * 0.18 * (1.0 - smoothstep(0.6, 1.4, abs(au - 1.6)));
+  }` : ''}
   vec3 roadSurface = asphaltBase;
   vec3 gravel = vec3(0.42, 0.39, 0.33) + n * 0.05;
   vec3 col = mix(roadSurface, gravel, smoothstep(hw - 0.12, hw + 0.12, au));

@@ -216,10 +216,14 @@ export function buildVestParts(type: BodyType): Part[] {
   };
   const vest = [tubeData(slice(TORSO, 1.03, 1.43, { ...body, grow: 0.013 }), SEG_BODY, false)];
   const band = (y: number): TubeData => tubeData(slice(TORSO, y - 0.0275, y + 0.0275, { ...body, grow: 0.02 }), SEG_BODY, false);
-  const front = at(TORSO, 1.3);
-  const strapZ = (front[2] + front[1]) * P.torsoZ + 0.014;
   const bands = [band(1.1), band(1.3)];
-  for (const sx of [-1, 1]) bands.push(boxData(0.026, 0.31, 0.012, [sx * 0.087 * P.torsoX, 1.305, strapZ]));
+  // the two front straps FOLLOW the chest (short pieces on the body surface), from the lower band up to the vest top; a straight strap
+  // stood off the curved chest and poked out at the top (Roktim: "ata ki?")
+  for (const sx of [-1, 1])
+    for (let y = 1.06; y < 1.42; y += 0.04) {
+      const f = at(TORSO, y + 0.02);
+      bands.push(boxData(0.026, 0.044, 0.01, [sx * 0.087 * P.torsoX, y + 0.02, (f[2] + f[1]) * P.torsoZ + 0.016]));
+    }
   return [mk(vest, 0), mk(bands, 0)];
 }
 

@@ -7,7 +7,7 @@ import { CITY_ROADS } from './BoguraAdmin';
 import { BOGURA_OVERPASSES } from './roads/BoguraOverpassData';
 import { FLY, FOOT_W, OSM_TILE, crossingNear, flyAt, flyBeside, flyLift, footInner, hasFootpath, loadTile, oneway, parallelGap, serviceLane, setOsmBase, type OsmLine, type OsmTile } from './OsmRoads';
 import { ensureRoadLift, overpassRaise } from './RoadLift';
-import { boguraWaterAt, makeWaterHit } from './water/BoguraWater';
+import { boguraCharSand, boguraWaterAt, makeWaterHit } from './water/BoguraWater';
 import { Config } from '../core/Config';
 
 /**
@@ -78,30 +78,149 @@ const SAT_HEDGE2 = col(0x2f6526);
 const SAT_TILE = col(0xd8b48c);
 const SAT_BLACK = col(0x202226);
 const SAT_BOWL = col(0xbcbcb6); // overpass approach: concrete strip between the asphalt and the wall
-const EARTH = col(0x8a7558);
+const EARTH = col(0xa58a68); // (lighter: the earth texture darkens the ruts)
+const EARTH_EDGE = col(0x8f7a5e);
 
+/** A small unnamed village road out of town that is an earth (kacha) track: on a char always, elsewhere ~1 in 3 (hash of its first point). */
+function isKacha(L: OsmLine): boolean {
+  if (L.surf || L.c !== 2 || L.bridge || L.town || L.sl || L.name || L.real || L.fly) return false;
+  const m = (L.p.length >> 2) << 1;
+  if (boguraCharSand(L.p[m], L.p[m + 1]) > 0.5) return true;
+  const h = Math.abs(Math.sin(L.p[0] * 12.9898 + L.p[1] * 78.233) * 43758.5453) % 1;
+  return h < 0.33;
+}
+
+/**
+ * REAL ASPHALT (2026-12-07, Roktim: "real asfalt road"): 256 px = 6 m of road (uv = world / 6). Light base (the vertex colour gives the
+ * shade): a dense aggregate of dark and light stones, darker tar-sealed crack lines, a few patched repairs, oil drops and worn pale
+ * patches. Values stay near white so the road colour per class still decides the look.
+ */
 function noiseTexture(): THREE.CanvasTexture {
-  const N = 256;
+  const N = 512;
   const c = document.createElement('canvas');
   c.width = c.height = N;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#ffffff';
+  g.fillStyle = '#f2f2f2';
   g.fillRect(0, 0, N, N);
   let seed = 5;
   const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 12000; i++) {
-    const v = 200 + Math.floor(rnd() * 55);
-    g.fillStyle = `rgba(${v},${v},${v},0.6)`;
-    g.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 2, 1 + rnd() * 2);
+  // aggregate: many tiny stones, dark and light
+  for (let i = 0; i < 70000; i++) {
+    const dark = rnd() < 0.55;
+    const v = dark ? 150 + Math.floor(rnd() * 60) : 235 + Math.floor(rnd() * 20);
+    g.fillStyle = `rgba(${v},${v},${v},${0.35 + rnd() * 0.5})`;
+    const sz = 0.6 + rnd() * 1.6;
+    g.fillRect(rnd() * N, rnd() * N, sz, sz);
   }
-  for (let i = 0; i < 30; i++) {
-    g.fillStyle = `rgba(150,150,150,${0.05 + rnd() * 0.06})`;
+  // large soft tone variation (old / new tar)
+  for (let i = 0; i < 40; i++) {
+    g.fillStyle = `rgba(${rnd() < 0.5 ? '120,120,120' : '255,255,255'},${0.03 + rnd() * 0.05})`;
     g.beginPath();
-    g.arc(rnd() * N, rnd() * N, 4 + rnd() * 18, 0, Math.PI * 2);
+    g.arc(rnd() * N, rnd() * N, 20 + rnd() * 70, 0, Math.PI * 2);
+    g.fill();
+  }
+  // patched repairs: darker rectangles with a crisp edge
+  for (let i = 0; i < 3; i++) {
+    const w = 40 + rnd() * 70, h = 30 + rnd() * 60;
+    const x = rnd() * (N - w), y = rnd() * (N - h);
+    g.fillStyle = 'rgba(95,95,95,0.28)';
+    g.fillRect(x, y, w, h);
+    g.strokeStyle = 'rgba(70,70,70,0.35)';
+    g.lineWidth = 1.5;
+    g.strokeRect(x, y, w, h);
+  }
+  // cracks: thin wandering dark lines (sealed with tar)
+  g.lineCap = 'round';
+  for (let i = 0; i < 9; i++) {
+    let x = rnd() * N, y = rnd() * N, a = rnd() * Math.PI * 2;
+    g.strokeStyle = `rgba(60,60,60,${0.25 + rnd() * 0.25})`;
+    g.lineWidth = 0.8 + rnd() * 1.2;
+    g.beginPath();
+    g.moveTo(x, y);
+    const steps = 8 + Math.floor(rnd() * 18);
+    for (let k = 0; k < steps; k++) {
+      a += (rnd() - 0.5) * 1.1;
+      x += Math.cos(a) * 7;
+      y += Math.sin(a) * 7;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  // oil drops
+  for (let i = 0; i < 25; i++) {
+    g.fillStyle = `rgba(40,40,40,${0.06 + rnd() * 0.1})`;
+    g.beginPath();
+    g.ellipse(rnd() * N, rnd() * N, 2 + rnd() * 6, 1.5 + rnd() * 4, rnd() * 3, 0, Math.PI * 2);
     g.fill();
   }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+/**
+ * REAL EARTH (KACHA) ROAD (2026-12-07, Roktim: "real mati road"): uv = metres across / along the road / 4 (256 px = 4 m), u = 0 is the
+ * centre line. Two hard, darker wheel ruts 0.8 m either side of the centre, a grassy hump between them, loose pale dust and clods on the
+ * edges, puddle marks and hoof / foot prints. Near white so the vertex colour (EARTH) gives the soil colour.
+ */
+function earthTexture(): THREE.CanvasTexture {
+  const N = 256;
+  const c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f4f0ea';
+  g.fillRect(0, 0, N, N);
+  let seed = 11;
+  const rnd = (): number => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // soil grain
+  for (let i = 0; i < 26000; i++) {
+    const v = 190 + Math.floor(rnd() * 65);
+    g.fillStyle = `rgba(${v},${v - 6},${v - 14},0.5)`;
+    g.fillRect(rnd() * N, rnd() * N, 1 + rnd() * 1.5, 1 + rnd() * 1.5);
+  }
+  // wheel ruts at u = +-0.2 (x = 51 and 205): compacted, darker, a little wavy
+  for (const cx of [51, 205]) {
+    for (let y = 0; y < N; y += 2) {
+      const x = cx + Math.sin((y / N) * Math.PI * 4) * 3;
+      g.fillStyle = 'rgba(120,108,92,0.32)';
+      g.fillRect(x - 11, y, 22, 2);
+      g.fillStyle = 'rgba(95,84,70,0.22)';
+      g.fillRect(x - 6, y, 12, 2);
+    }
+  }
+  // grassy hump in the middle (x around 0 / 256) and grass at the far edges (x around 128 = 2 m out)
+  const tuft = (x: number, y: number, a: number): void => {
+    g.strokeStyle = `rgba(${90 + rnd() * 40},${150 + rnd() * 50},${60 + rnd() * 30},${a})`;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + (rnd() - 0.5) * 5, y - 3 - rnd() * 5);
+    g.stroke();
+  };
+  for (let i = 0; i < 900; i++) {
+    const side = rnd() < 0.5 ? rnd() * 16 : N - rnd() * 16;
+    tuft(side, rnd() * N, 0.55);
+  }
+  for (let i = 0; i < 1400; i++) tuft(128 + (rnd() - 0.5) * 70 * rnd(), rnd() * N, 0.6);
+  // dry puddle marks (cracked mud) and clods
+  for (let i = 0; i < 6; i++) {
+    const x = (rnd() < 0.5 ? 51 : 205) + (rnd() - 0.5) * 20, y = rnd() * N;
+    g.fillStyle = 'rgba(150,135,115,0.25)';
+    g.beginPath();
+    g.ellipse(x, y, 10 + rnd() * 10, 18 + rnd() * 20, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (let i = 0; i < 160; i++) {
+    g.fillStyle = `rgba(110,95,78,${0.2 + rnd() * 0.25})`;
+    g.beginPath();
+    g.arc(rnd() * N, rnd() * N, 0.8 + rnd() * 2, 0, Math.PI * 2);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = 8;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
@@ -324,6 +443,8 @@ export class OsmRoadLayer {
   private readonly mat: THREE.MeshLambertMaterial;
   /** brick flat soling (local village roads) */
   private readonly brickMat: THREE.MeshLambertMaterial;
+  /** earth (kacha) roads: ruts, grass hump, soil grain */
+  private readonly earthMat: THREE.MeshLambertMaterial;
   private readonly tiles = new Map<string, TileMesh>();
   private readonly queue: OsmTile[] = [];
   private readonly wanted = new Set<string>();
@@ -339,11 +460,14 @@ export class OsmRoadLayer {
     setOsmBase(new URL(`${import.meta.env.BASE_URL}data/osm-roads/`, location.href).href);
     this.mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: noiseTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
     this.brickMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: brickTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+    this.earthMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: earthTexture(), polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
   }
 
   private readonly net = boguraRoadNet();
   private readonly kerbGeo = new THREE.BoxGeometry(1.0, 0.32, 0.3);
   private readonly postGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
+  /** the earth-road builder of the tile being built (null outside build) */
+  private earthB: Builder | null = null;
   private readonly propMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
   private readonly railMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private readonly stMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -395,6 +519,8 @@ export class OsmRoadLayer {
   private build(t: OsmTile): { mesh: THREE.Mesh; body: RAPIER.RigidBody | null } {
     const b = new Builder();
     const bb = new Builder();
+    const eb = new Builder(); // earth roads
+    this.earthB = eb;
     const pr: Props = { kerb: [], kerbCol: [], post: [], rails: new Builder(), walls: [], st: new Builder(), deck: [], deckIdx: [], boxes: [] };
     // draw order: small roads first, main roads on top (same height, later = drawn over by polygon order within one mesh)
     const lines = [...t.lines].sort((a, c) => c.c - a.c);
@@ -405,6 +531,14 @@ export class OsmRoadLayer {
     const mesh = new THREE.Mesh(b.geometry(), this.mat);
     this.addProps(mesh, pr);
     const body = this.colliders(pr);
+    if (eb.i.length) {
+      const em = new THREE.Mesh(eb.geometry(), this.earthMat);
+      em.name = 'earth-roads';
+      em.receiveShadow = true;
+      em.matrixAutoUpdate = false;
+      mesh.add(em);
+    }
+    this.earthB = null;
     if (bb.i.length) {
       const bm = new THREE.Mesh(bb.geometry(), this.brickMat);
       bm.name = 'bfs-roads';
@@ -1011,8 +1145,16 @@ export class OsmRoadLayer {
   /** The ribbons (and props) of one stretch of a line, pts = x, y, z ... */
   private surface(b: Builder, L: OsmLine, pts: number[], bb: Builder, pr: Props): void {
     const hw = L.w / 2;
+    // kacha earth roads (Roktim: "real mati road kisu jaigai"): hand-drawn earth roads, every track on a char, and about a third of the
+    // small unnamed village roads out in the fields (fixed per line)
+    if ((L.surf === 'earth' || isKacha(L)) && this.earthB) {
+      // earth (kacha) road: soft dusty edges fading into the ground, then the rutted track itself
+      b.ribbon(pts, hw + 0.9, 0, EARTH_EDGE, -0.012);
+      this.earthB.ribbon(pts, hw, 0, EARTH, 0.02, 0, 4);
+      return;
+    }
     if (L.surf === 'rcc' || L.surf === 'earth') {
-      // hand-drawn concrete (RCC) or earth (kacha) road
+      // hand-drawn concrete (RCC) road
       b.ribbon(pts, hw + 0.6, 0, SHOULDER, -0.012);
       b.ribbon(pts, hw, 0, L.surf === 'rcc' ? RCC : EARTH, 0.02);
       return;
@@ -1306,5 +1448,7 @@ export class OsmRoadLayer {
     this.mat.dispose();
     this.brickMat.map?.dispose();
     this.brickMat.dispose();
+    this.earthMat.map?.dispose();
+    this.earthMat.dispose();
   }
 }
