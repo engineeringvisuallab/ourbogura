@@ -28,7 +28,7 @@ export interface PlayerJetDeps {
   /** Called when the player gets in / out (the camera distance changes). */
   onRide: (riding: boolean) => void;
   /** 'fighter' (default: the military jet on the sea airport) or 'airliner' (the passenger jet at the old airport's gate 0). */
-  kind?: 'fighter' | 'airliner';
+  kind?: 'fighter' | 'fighter-old' | 'airliner';
 }
 
 /** Flight data for the instruments and the tests. */
@@ -52,8 +52,8 @@ const BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮'
 const bnn = (n: number): string => String(Math.round(n)).replace(/\d/g, (d) => BN_DIGITS[+d]);
 
 /**
- * THE PLAYER'S FIGHTER JET. A parked jet stands on the military apron of the sea airport: walk up to it and press F. Keys while flying: Shift / C throttle up / down,
- * Space afterburner, W / S pitch down / up, A / D bank (the jet turns), Q / E rudder (steers on the ground), G landing gear, B wheel brakes, X stabiliser on / off,
+ * THE PLAYER'S FIGHTER JET. A parked jet stands on the military apron of the sea airport: walk up to it and press F. Keys while flying: Space or H / C or Ctrl throttle up / down
+ * (afterburner at full throttle), R line up on the runway, on the ground W go / S brake, W / S pitch down / up, A / D bank (the jet turns), Q / E rudder (steers on the ground), G landing gear, B wheel brakes, X stabiliser on / off,
  * F get out (only when the jet stands still on the ground). Take off: full throttle, at about 280 km/h pull back (S), pull the gear up (G). Land: gear down, speed below
  * about 400 km/h, level wings, sink rate below 7 m/s - a hard landing destroys the jet (it is brought back to its hardstand). The flight model is a small arcade one
  * (kinematic): speed from the throttle, the nose decides the path, coordinated turns, stall below 56 m/s.
@@ -73,6 +73,7 @@ export class PlayerJet {
   private boardedT = 0;
   /** The passenger jet (heavier, slower, no afterburner). */
   private readonly big: boolean;
+  private readonly airportId: string;
 
   constructor(private d: PlayerJetDeps) {
     this.big = d.kind === 'airliner';
@@ -80,7 +81,9 @@ export class PlayerJet {
     this.model = createAirplaneModel(this.big ? 'airliner' : 'fighter');
     d.root.add(this.model.group);
     this.hud = new JetHud(d.container);
-    const ap = d.planes.airport(this.big ? 'old' : 'sea'), s = this.big ? ap.stands.gate0 : ap.stands.mil4 ?? ap.stands.mil3;
+    // Our Bogura: both the passenger jet and the fighter stand at the old airport (west of town), so the player finds them in one place
+    this.airportId = this.big || d.kind === 'fighter-old' ? 'old' : 'sea';
+    const ap = d.planes.airport(this.airportId), s = this.big ? ap.stands.gate0 : ap.stands.mil0 ?? ap.stands.mil4;
     this.home = { x: s.x, y: ap.y, z: s.z, heading: s.heading };
     this.resetToHome();
   }
@@ -121,6 +124,7 @@ export class PlayerJet {
     if (this.riding) {
       if (inp.wasPressed('KeyG') && !this.st.onGround) { this.st.gear = !this.st.gear; this.d.toast(this.st.gear ? 'ল্যান্ডিং গিয়ার নামানো' : 'ল্যান্ডিং গিয়ার তোলা', 1200); }
       if (inp.wasPressed('KeyX')) { this.st.assist = !this.st.assist; this.d.toast(this.st.assist ? 'স্থিতিশীলকারী চালু' : 'স্থিতিশীলকারী বন্ধ', 1200); }
+      if (inp.wasPressed('KeyR')) this.lineUp();
       if (inp.wasPressed('KeyF')) this.tryExit();
       return true;
     }
@@ -148,7 +152,19 @@ export class PlayerJet {
     this.audio.start();
     this.d.prompt('');
     this.promptOn = false;
-    this.d.toast(this.big ? 'বিমানের ককপিটে বসলেন: Shift থ্রটল বাড়ান, ২৯০ কিমি/ঘণ্টার পর আস্তে S টেনে উড়ুন, তারপর G দিয়ে চাকা তুলুন' : 'ফাইটার জেটে উঠলেন: Shift থ্রটল বাড়ান, ১৪০ কিমি/ঘণ্টার পর S টেনে উড়ুন', 4200);
+    this.d.toast(this.big ? 'বিমানের ককপিটে: R = রানওয়েতে যান, W/A/D = মাটিতে চালান, Space/H = থ্রটল, ২৯০ কিমি/ঘণ্টায় S টেনে উড়ুন, G = চাকা' : 'ফাইটার জেটে: R = রানওয়েতে যান, W/A/D = মাটিতে চালান, Space/H = থ্রটল (পুরো দিলে আফটারবার্নার), ২৮০ কিমি/ঘণ্টায় S টানুন, G = চাকা', 6000);
+  }
+
+  /** R on the ground (stopped): the plane is towed to the start of the nearer runway end, pointing down the runway, ready for take-off. */
+  private lineUp(): void {
+    const s = this.st;
+    if (!s.onGround || s.speed > 4) { this.d.toast('রানওয়েতে যেতে আগে মাটিতে থামুন (S)', 1800); return; }
+    const ap = this.d.planes.airport(this.airportId);
+    const ends = [ap.takeoffEnd(1), ap.takeoffEnd(-1)];
+    const e = ends.sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0];
+    s.x = e.x; s.z = e.z; s.y = this.ground(e.x, e.z); s.heading = e.heading; s.speed = 0; s.throttle = 0; s.pitch = 0; s.roll = 0;
+    this.d.orbit.yaw = Math.atan2(-Math.cos(s.heading), -Math.sin(s.heading));
+    this.d.toast(this.big ? 'রানওয়েতে প্রস্তুত: Space/H চেপে থ্রটল দিন, ২৯০ কিমি/ঘণ্টায় S টানুন' : 'রানওয়েতে প্রস্তুত: Space/H চেপে থ্রটল দিন, ২৮০ কিমি/ঘণ্টায় S টানুন', 4000);
   }
 
   private tryExit(): void {
@@ -198,9 +214,14 @@ export class PlayerJet {
 
   private control(dt: number): void {
     const inp = this.d.input, k = (c: string): boolean => inp.isDown(c);
+    // Roktim 2026-12-07: no Shift. Space or H = throttle up (the fighter's afterburner comes in by itself at full throttle), C / Ctrl = throttle down.
+    // On the ground the plane drives like a car: W go, S brake (S pulls the nose up only near take-off speed), A / D steer the nose wheel.
+    const s = this.st, J = this.big ? AIRLINER : JET;
+    const up = k('Space') || k('KeyH'), down = k('KeyC') || k('ControlLeft') || k('ControlRight');
+    const ground = s.onGround, rotate = s.speed > J.vRotate * 0.85;
     const c: JetControls = {
-      throttleUp: k('ShiftLeft') || k('ShiftRight'), throttleDown: k('KeyC'), afterburner: !this.big && k('Space'), brake: k('KeyB'),
-      pitch: (k('KeyS') ? 1 : 0) - (k('KeyW') ? 1 : 0), roll: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0), yaw: (k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0),
+      throttleUp: up || (ground && k('KeyW')), throttleDown: down || (ground && !rotate && k('KeyS')), afterburner: !this.big && up && s.throttle >= 1, brake: k('KeyB') || (ground && !rotate && k('KeyS')),
+      pitch: ground ? (rotate && k('KeyS') ? 1 : 0) : (k('KeyS') ? 1 : 0) - (k('KeyW') ? 1 : 0), roll: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0), yaw: (k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0),
     };
     const ev = this.fl.step(dt, c);
     if (ev?.type === 'landed') this.d.toast('নিরাপদে নামলেন', 1400);
@@ -280,7 +301,8 @@ class JetHud {
       `গতি <b>${bnn(kmh)}</b> কিমি/ঘণ্টা &nbsp; উচ্চতা <b>${bnn(t.altAgl)}</b> মি (সমুদ্রতল ${bnn(t.altAsl)})<br>` +
       `ওঠা/নামা <b>${bnn(t.vspeed)}</b> মি/সে &nbsp; দিক <b>${bnn(t.heading)}°</b><br>` +
       `থ্রটল <b>${bnn(t.throttle * 100)}%</b>${t.afterburner ? ' 🔥' : ''} &nbsp; গিয়ার <b>${t.gear ? 'নামানো' : 'তোলা'}</b> &nbsp; ${t.onGround ? 'মাটিতে' : 'আকাশে'}` +
-      (warn ? `<br><span style="color:#ff6a5a;font-weight:700">${warn}</span>` : '');
+      (warn ? `<br><span style="color:#ff6a5a;font-weight:700">${warn}</span>` : '') +
+      `<br><span style="opacity:.75;font-size:12px">${t.onGround ? 'R রানওয়েতে যান · W চলুন · S ব্রেক · A/D ঘোরান · Space/H থ্রটল · উড়তে S টানুন' : 'Space/H থ্রটল · C কমান · W/S নাক · A/D কাত · G চাকা'}</span>`;
   }
   dispose(): void { this.parent.removeChild(this.root); }
 }

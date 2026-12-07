@@ -193,7 +193,7 @@ export const SEDAN: VehicleSpec = {
   windowY: 0.28,
   bulletsToKill: 10,
   fragile: 1,
-  camera: { dist: 9, min: 5, max: 28 },
+  camera: { dist: 6.8, min: 4, max: 28 },
 };
 
 export const JEEP: VehicleSpec = {
@@ -239,7 +239,7 @@ export const JEEP: VehicleSpec = {
   windowY: 0.42,
   bulletsToKill: 15,
   fragile: 0.8,
-  camera: { dist: 9, min: 5, max: 28 },
+  camera: { dist: 7.2, min: 4, max: 28 },
 };
 
 /**
@@ -522,7 +522,7 @@ export const HYPERCAR: VehicleSpec = finish({
   enclosed: true,
   bulletsToKill: 12,
   fragile: 1.2,
-  camera: { dist: 9.5, min: 5, max: 28 },
+  camera: { dist: 7, min: 4, max: 28 },
 }, 0.13, 0.43, [0.43], undefined, 0.8);
 
 /**
@@ -632,7 +632,7 @@ export const EVHYPAR: VehicleSpec = finish({
   enclosed: true,
   bulletsToKill: 18,
   fragile: 0.8,
-  camera: { dist: 10, min: 5.5, max: 30 },
+  camera: { dist: 7.4, min: 4.5, max: 30 },
 }, 0.2, 0.7, [0.7], undefined, 1.2);
 
 

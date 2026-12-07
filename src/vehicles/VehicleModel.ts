@@ -63,17 +63,18 @@ function sectionAt(t: Section[], z: number): Section {
  * ones on Bangladeshi roads: short rounded nose, tall boot deck, body-colour bumpers). Nose +Z. Heights above the ground in metres.
  */
 const SEDAN_LOWER: Section[] = [
-  { z: -2.2, w: 0.78, hb: 0.32, ht: 0.86, r: 0.09, rb: 0.08 },
-  { z: -2.15, w: 0.84, hb: 0.27, ht: 0.94, r: 0.12, rb: 0.1 },
-  { z: -2.03, w: 0.865, hb: 0.25, ht: 0.975, r: 0.15, rb: 0.11 },
-  { z: -1.7, w: 0.875, hb: 0.23, ht: 0.985, r: 0.17, rb: 0.11 },
-  { z: -1.1, w: 0.88, hb: 0.21, ht: 0.96, r: 0.17, rb: 0.1 },
-  { z: -0.2, w: 0.88, hb: 0.2, ht: 0.925, r: 0.17, rb: 0.1 },
-  { z: 0.8, w: 0.875, hb: 0.2, ht: 0.885, r: 0.16, rb: 0.1 },
-  { z: 1.4, w: 0.865, hb: 0.22, ht: 0.83, r: 0.16, rb: 0.11 },
-  { z: 1.85, w: 0.845, hb: 0.24, ht: 0.79, r: 0.15, rb: 0.12 },
-  { z: 2.08, w: 0.81, hb: 0.27, ht: 0.73, r: 0.13, rb: 0.11 },
-  { z: 2.2, w: 0.72, hb: 0.31, ht: 0.66, r: 0.1, rb: 0.09 },
+  // boxier three-box classic (Roktim's photo): flat bonnet and boot, upright nose and tail, small corner radii
+  { z: -2.2, w: 0.82, hb: 0.3, ht: 0.9, r: 0.06, rb: 0.07 },
+  { z: -2.15, w: 0.86, hb: 0.26, ht: 0.95, r: 0.08, rb: 0.09 },
+  { z: -2.03, w: 0.875, hb: 0.24, ht: 0.97, r: 0.1, rb: 0.1 },
+  { z: -1.7, w: 0.88, hb: 0.23, ht: 0.975, r: 0.11, rb: 0.1 },
+  { z: -1.1, w: 0.885, hb: 0.21, ht: 0.96, r: 0.12, rb: 0.1 },
+  { z: -0.2, w: 0.885, hb: 0.2, ht: 0.93, r: 0.12, rb: 0.1 },
+  { z: 0.8, w: 0.88, hb: 0.2, ht: 0.9, r: 0.11, rb: 0.1 },
+  { z: 1.4, w: 0.875, hb: 0.22, ht: 0.86, r: 0.1, rb: 0.1 },
+  { z: 1.85, w: 0.87, hb: 0.24, ht: 0.83, r: 0.09, rb: 0.1 },
+  { z: 2.08, w: 0.86, hb: 0.27, ht: 0.8, r: 0.08, rb: 0.09 },
+  { z: 2.2, w: 0.82, hb: 0.3, ht: 0.75, r: 0.06, rb: 0.08 },
 ];
 
 /** Catmull-Rom resampling of a section table into `n` sections (smooth curved body instead of straight facets between the key sections). */
@@ -777,7 +778,10 @@ export class VehicleModel {
     const chrome = this.chromeMat();
     const plate = this.mat(0xe9e6d8);
     const lightF = this.pbr(0xeef5ff, { emissive: 0xaecdff, emissiveIntensity: 0.55, roughness: 0.04, metalness: 0 });
-    const lightR = this.pbr(0xd01414, { emissive: 0x7a0000, roughness: 0.15, metalness: 0 });
+    const lightR = this.pbr(0xd01414, { emissive: 0xa00000, roughness: 0.15, metalness: 0 });
+    const revL = this.pbr(0xf2f2f2, { roughness: 0.1, metalness: 0 });
+    const amber = this.pbr(0xff8a1a, { emissive: 0x5a2400, roughness: 0.15, metalness: 0 });
+    const tint = this.pbr(0x161c22, { roughness: 0.04, metalness: 0.3, transparent: true, opacity: 0.9, envMapIntensity: 1.6 });
     const H = (h: number) => this.gy + h; // height above ground -> chassis-local y
 
     // ---- shell: lower body + greenhouse (glass) + roof ----
@@ -833,12 +837,8 @@ export class VehicleModel {
     this.shapedDoor(sedanLow, -0.24, 0.62, paint, chrome, interior, glass, SEDAN_CABIN); // driver's door (right-hand drive), cut from the body
 
     // ---- realism extras: LED lamps, chrome window trim, skirts, spoiler lip, fog lamps, aerial ----
-    const ledStrip = this.mat(0xffffff, { emissive: 0xdff0ff });
     const redBar = this.mat(0xe01010, { emissive: 0x8a0000 });
     for (const sx of [1, -1]) {
-      const led = this.box(0.26, 0.012, 0.012, ledStrip, sx * 0.5, H(0.54), 2.21, 2); // daytime running strip under the headlamp
-      led.rotation.y = sx * 0.3;
-      this.box(0.09, 0.05, 0.04, lightF, sx * 0.62, H(0.34), 2.2, 1); // fog lamps
       this.box(0.02, 0.012, 1.8, chrome, sx * 0.735, H(0.905), -0.2, 0); // chrome window-base trim
       this.box(0.03, 0.07, 1.85, trim, sx * 0.9, H(0.27), -0.2, 0); // side skirts
     }
@@ -849,18 +849,45 @@ export class VehicleModel {
 
     // ---- lights, grille, plates, exhaust ----
     for (const sx of [1, -1]) {
-      const hl = this.box(0.34, 0.1, 0.08, lightF, sx * 0.5, H(0.6), 2.175, 2); // swept-back headlamp
-      hl.rotation.y = sx * 0.3;
-      hl.rotation.z = -sx * 0.06;
-      const tl = this.box(0.32, 0.12, 0.08, lightR, sx * 0.55, H(0.8), -2.18, 2); // wraparound tail lamp
+      // CLASSIC FRONT (Roktim's photo 2026-12-07: the old Bangladeshi family saloon): twin round headlamps in chrome rings set into a full-width grille
+      for (const lx of [0.43, 0.6]) {
+        this.ucyl(0.078, 0.078, 0.05, chrome, sx * lx, 0.6, 2.215, 'z', 2, this.root, 18); // chrome ring
+        this.ucyl(0.064, 0.064, 0.05, lightF, sx * lx, 0.6, 2.232, 'z', 2, this.root, 18); // lamp glass
+      }
+      this.box(0.12, 0.05, 0.05, amber, sx * 0.62, H(0.43), 2.235, 2); // indicator under the lamps, on the bumper
+      // chrome bumper end caps (wrap round the corners)
+      this.rbox(0.08, 0.1, 0.3, 0.03, chrome, sx * 0.8, 0.37, 2.12, 1);
+      this.rbox(0.08, 0.1, 0.3, 0.03, chrome, sx * 0.79, 0.39, -2.1, 2);
+      // tail lamp cluster (2026-12-07): black bezel, big red lens, a white reverse segment and an amber indicator, so it reads on any paint colour
+      const bez = this.box(0.42, 0.17, 0.06, dark, sx * 0.53, H(0.8), -2.19, 2);
+      bez.rotation.y = -sx * 0.2;
+      const tl = this.box(0.39, 0.14, 0.06, lightR, sx * 0.535, H(0.805), -2.205, 2); // wraparound tail lamp
       tl.rotation.y = -sx * 0.2;
-      const tl2 = this.box(0.06, 0.11, 0.18, lightR, sx * 0.845, H(0.82), -2.06, 2); // its side part
+      const rev = this.box(0.09, 0.045, 0.02, revL, sx * 0.43, H(0.77), -2.245, 2); // reverse lamp
+      rev.rotation.y = -sx * 0.2;
+      const ind = this.box(0.09, 0.045, 0.02, amber, sx * 0.61, H(0.77), -2.225, 2); // indicator
+      ind.rotation.y = -sx * 0.2;
+      const tl2 = this.box(0.06, 0.13, 0.22, lightR, sx * 0.83, H(0.81), -2.04, 2); // its side part
       tl2.rotation.y = sx * 0.12;
+      this.box(0.06, 0.04, 0.02, dark, sx * 0.28, H(0.36), -2.25, 2); // rear reflector / fog lamp housing
+      this.box(0.05, 0.025, 0.02, lightR, sx * 0.28, H(0.36), -2.262, 2);
     }
-    this.box(0.56, 0.08, 0.05, dark, 0, H(0.56), 2.195, 2); // upper grille between the lamps
-    this.box(0.58, 0.014, 0.05, chrome, 0, H(0.605), 2.2, 2);
-    this.box(0.36, 0.11, 0.012, plate, 0, H(0.43), 2.222, 1); // number plates (Bangladesh: white, two lines)
-    this.box(0.36, 0.11, 0.012, plate, 0, H(0.58), -2.222, 2);
+    this.box(1.42, 0.2, 0.04, chrome, 0, H(0.6), 2.2, 2); // grille surround (chrome)
+    this.box(0.56, 0.15, 0.03, dark, 0, H(0.6), 2.215, 2); // grille between the lamps
+    for (const gy of [0.56, 0.6, 0.64]) this.box(0.54, 0.012, 0.02, chrome, 0, H(gy), 2.232, 2); // horizontal chrome bars
+    this.rbox(1.56, 0.1, 0.1, 0.035, chrome, 0, 0.37, 2.24, 1); // chrome bumpers, front and rear
+    this.rbox(1.52, 0.1, 0.1, 0.035, chrome, 0, 0.39, -2.235, 2);
+    this.box(1.6, 0.03, 0.02, dark, 0, H(0.37), 2.293, 1); // rubber strip on the bumper
+    this.box(0.36, 0.11, 0.012, plate, 0, H(0.28), 2.25, 1); // number plates (Bangladesh: white, two lines)
+    this.box(0.4, 0.15, 0.02, dark, 0, H(0.58), -2.215, 2); // plate recess
+    this.box(0.36, 0.11, 0.012, plate, 0, H(0.58), -2.23, 2);
+    this.box(0.22, 0.022, 0.004, dark, 0, H(0.605), -2.238, 2); // plate text: two lines (BOGURA METRO / number)
+    this.box(0.3, 0.032, 0.004, dark, 0, H(0.56), -2.238, 2);
+    this.box(0.3, 0.025, 0.02, chrome, 0, H(0.69), -2.225, 2); // boot garnish with the badge
+    // tinted rear screen (the side windows stay clear so the people inside are seen), with the third brake lamp on top
+    const rs = this.rbox(1.3, 0.31, 0.012, 0.04, tint, 0, 1.08, -1.205, 4);
+    rs.rotation.x = 0.55;
+    this.box(0.3, 0.03, 0.03, lightR, 0, H(1.19), -1.135, 3);
     this.box(0.09, 0.06, 0.12, chrome, 0.5, H(0.29), -2.2, 2); // exhaust tip
 
     // ---- interior seen through the glass ----
@@ -873,7 +900,7 @@ export class VehicleModel {
     this.tube(PT(0, 1.03, 0.2), PT(0, 1.17, 0.14), 0.012, chrome, 4); // gear lever
     this.box(0.04, 0.04, 0.04, dark, 0, H(1.18), 0.14, 4); // gear knob
     this.tube(PT(0.1, 1.04, -0.05), PT(0.1, 1.09, 0.1), 0.01, chrome, 4); // hand brake
-    this.box(0.12, 0.01, 0.2, ledStrip, 0, H(1.335), -0.2, 4); // dome light
+    this.box(0.12, 0.01, 0.2, this.mat(0xffffff, { emissive: 0xdff0ff }), 0, H(1.335), -0.2, 4); // dome light
     for (const sx of [1, -1]) for (const z of [0.15, -0.65]) this.box(0.05, 0.06, 0.5, interior, sx * 0.7, H(0.97), z, 4); // door trim + armrest
     // ---- real car underneath: chassis rails, axles, differential, drive shaft, springs, fuel tank, exhaust ----
     const steelM = this.pbr(0x3b4046, { metalness: 0.7, roughness: 0.5 });

@@ -17,6 +17,8 @@ export interface OrbitTarget {
   followYaw?(): number | null;
   /** Optional: over-the-shoulder offset (m, + = camera and view move to the right) so the target is not behind the crosshair. */
   readonly shoulderOffset?: number;
+  /** Optional (vehicles): ground speed in m/s: the chase camera drops low behind it, looks ahead and widens the view with speed. */
+  chaseSpeed?(): number;
 }
 
 /**
@@ -36,6 +38,10 @@ export class OrbitCamera implements CameraMode {
   private minDistance: number = Config.orbit.minDistance;
   private maxDistance: number = Config.orbit.maxDistance;
   private idle = 0;
+  /** Chase camera: the field of view we set (null = not touched), the lookahead (m) and the extra distance with speed. */
+  private baseFov: number | null = null;
+  private ahead = 0;
+  private pull = 1;
   /** Current sideways shift (m): eased towards the target's shoulderOffset, shortened by walls. */
   private shoulder = 0;
   private target = new THREE.Vector3();
@@ -75,12 +81,29 @@ export class OrbitCamera implements CameraMode {
     if (Math.abs(m.x) + Math.abs(m.y) > 0.5) this.idle = 0;
     else this.idle += dt;
     const follow = this.target_.followYaw?.() ?? null;
-    if (follow !== null && this.idle > 1.0) {
+    // REAL CHASE CAMERA (Roktim 2026-12-07: "gari ... bises kore player camera"): behind a moving vehicle the camera swings round sooner
+    // and faster the faster it goes, drops to a low chase angle, looks a little ahead of the bonnet, pulls back a bit and widens the
+    // view with speed (the sense of speed of a racing game). The mouse still takes over at once.
+    const v = this.target_.chaseSpeed ? Math.abs(this.target_.chaseSpeed()) : -1;
+    const chasing = v >= 0;
+    if (follow !== null && this.idle > (chasing ? 0.45 : 1.0)) {
       const diff = Math.atan2(Math.sin(follow - this.yaw), Math.cos(follow - this.yaw));
-      this.yaw += diff * (1 - Math.exp(-1.8 * dt));
+      const rate = chasing ? 2.2 + Math.min(4, v * 0.09) : 1.8;
+      this.yaw += diff * (1 - Math.exp(-rate * dt));
+      if (chasing) this.elevation += (0.19 - this.elevation) * (1 - Math.exp(-1.2 * dt));
+    }
+    this.ahead += ((chasing && follow !== null ? Math.min(3.5, v * 0.07) : 0) - this.ahead) * (1 - Math.exp(-2 * dt));
+    this.pull += ((chasing ? 1 + Math.min(0.15, v / 260) : 1) - this.pull) * (1 - Math.exp(-1.5 * dt));
+    {
+      if (this.baseFov === null) this.baseFov = this.camera.fov;
+      const want = chasing ? this.baseFov + Math.min(9, v * 0.18) : this.baseFov;
+      const f = this.camera.fov + (want - this.camera.fov) * (1 - Math.exp(-2.5 * dt));
+      if (Math.abs(f - this.camera.fov) > 0.01) { this.camera.fov = f; this.camera.updateProjectionMatrix(); }
+      else if (!chasing && this.camera.fov !== this.baseFov && Math.abs(f - this.baseFov) < 0.02) { this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix(); this.baseFov = null; }
     }
 
     this.target_.getFocus(this.target);
+    if (this.ahead > 0.01) { this.target.x -= Math.sin(this.yaw) * this.ahead; this.target.z -= Math.cos(this.yaw) * this.ahead; }
     // Over the shoulder (on foot): camera and look-at point move to the right of the player, so the player stands left of the screen centre and
     // the crosshair points at the world ahead, not at his back. A short ray sideways keeps the camera out of walls.
     {
@@ -101,7 +124,7 @@ export class OrbitCamera implements CameraMode {
     this.dir.set(Math.sin(this.yaw) * ce, Math.sin(this.elevation), Math.cos(this.yaw) * ce);
 
     // Collision: pull the camera in if terrain (or anything solid) is between the player and the camera.
-    const want = this.distance * this.aimFactor;
+    const want = this.distance * this.aimFactor * this.pull;
     let allowed = want;
     const R = this.physics.RAPIER;
     const hit = this.physics.world.castRay(

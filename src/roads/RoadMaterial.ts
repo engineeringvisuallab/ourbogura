@@ -101,20 +101,15 @@ const FRAG_COLOR = /* glsl */ `
     float mid = 1.0 - smoothstep(60.0, 220.0, vRdDist);
     float g1 = evcRdHash(floor(vec2(u, s) * 38.0));
     float g2 = evcRdHash(floor(vec2(u, s) * 17.0) + 7.0);
-    asphaltBase *= 1.0 + ((g1 - 0.5) * 0.16 + (g2 - 0.5) * 0.08) * near;
-    asphaltBase += vec3(0.05) * step(0.965, g1) * near;
+    asphaltBase *= 1.0 + ((g1 - 0.5) * 0.09 + (g2 - 0.5) * 0.04) * near;
+    asphaltBase += vec3(0.03) * step(0.975, g1) * near;
     float wear = evcRdNoise(vec2(u * 0.35 + 3.0, s * 0.045));
-    asphaltBase = mix(asphaltBase, vec3(0.47, 0.46, 0.44), smoothstep(0.55, 0.85, wear) * 0.45);
-    vec2 pc = floor(vec2(u * 0.55, s * 0.18));
-    float ph = evcRdHash(pc + 31.0);
-    vec2 pf = fract(vec2(u * 0.55, s * 0.18));
-    float patchM = step(0.86, ph) * step(0.12, pf.x) * step(pf.x, 0.88) * step(0.15, pf.y) * step(pf.y, 0.8);
-    asphaltBase = mix(asphaltBase, vec3(0.25, 0.25, 0.26) + n * 0.03, patchM * 0.85);
-    float cr = abs(evcRdNoise(vec2(u * 1.3 + 17.0, s * 0.42)) - 0.5);
-    float crk = (1.0 - smoothstep(0.006, 0.018, cr)) * smoothstep(0.45, 0.7, evcRdNoise(vec2(s * 0.05, u * 0.2 + 9.0)));
-    asphaltBase *= 1.0 - crk * 0.45 * mid;
+    asphaltBase = mix(asphaltBase, vec3(0.42, 0.42, 0.41), smoothstep(0.55, 0.9, wear) * 0.3);
+    // (Roktim: the swirly crack lines and hard dark repair squares looked ugly -> removed; only soft, even tone stays)
+    float tracks = 1.0 - smoothstep(0.25, 0.6, abs(abs(au - 1.75) - 0.85));
+    asphaltBase *= 1.0 - tracks * 0.06 * mid;
     float oil = evcRdNoise(vec2(u * 1.1 + 40.0, s * 0.33));
-    asphaltBase *= 1.0 - smoothstep(0.78, 0.9, oil) * 0.18 * (1.0 - smoothstep(0.6, 1.4, abs(au - 1.6)));
+    asphaltBase *= 1.0 - smoothstep(0.75, 0.95, oil) * 0.08 * (1.0 - smoothstep(0.6, 1.4, abs(au - 1.6)));
   }` : ''}
   vec3 roadSurface = asphaltBase;
   vec3 gravel = vec3(0.42, 0.39, 0.33) + n * 0.05;
@@ -127,15 +122,18 @@ const FRAG_COLOR = /* glsl */ `
   if (isEarth) {
     // ---- EARTHEN TRACK: packed brown earth, two darker wheel ruts, a thin grassy / dusty middle, ragged edges ----
     float dn = evcRdNoise(vec2(u * 2.3 + 5.0, s * 0.8)) * 0.5 + evcRdNoise(vec2(u * 9.0, s * 4.0)) * 0.5;
-    vec3 earth = vec3(0.43, 0.33, 0.22) * (0.88 + dn * 0.24);
+    // (Roktim 2026-12-07: "mati hobe balu er moto color, char er sand er moto"): pale grey-beige river sand / silt like the Jamuna chars
+    vec3 earth = mix(vec3(0.78, 0.75, 0.68), vec3(0.88, 0.86, 0.80), dn);
+    float grainE = evcRdHash(floor(vec2(u, s) * 30.0));
+    earth *= 1.0 + (grainE - 0.5) * 0.08 * (1.0 - smoothstep(10.0, 35.0, vRdDist));
     float rut = 1.0 - smoothstep(0.0, 0.26, abs(au - hw * 0.5));
-    earth *= 1.0 - rut * 0.16 * (0.6 + 0.4 * evcRdNoise(vec2(s * 0.5, u * 3.0)));
+    earth = mix(earth, vec3(0.66, 0.63, 0.56), rut * 0.55 * (0.6 + 0.4 * evcRdNoise(vec2(s * 0.5, u * 3.0)))); // packed, slightly damp wheel tracks
     float mid = 1.0 - smoothstep(0.0, hw * 0.28, au);
     vec3 grass = vec3(0.30, 0.36, 0.14) * (0.85 + dn * 0.3);
-    earth = mix(earth, grass, mid * smoothstep(0.35, 0.65, evcRdNoise(vec2(s * 0.35, 4.0))) * 0.55);
+    earth = mix(earth, grass, mid * smoothstep(0.45, 0.7, evcRdNoise(vec2(s * 0.35, 4.0))) * 0.4);
     // dry puddle / pale dust patches
-    earth = mix(earth, vec3(0.55, 0.46, 0.34), smoothstep(0.66, 0.7, evcRdNoise(vec2(u * 0.5 + 8.0, s * 0.12))) * 0.35);
-    vec3 edgeCol = vec3(0.36, 0.34, 0.18) * (0.85 + dn * 0.3);
+    earth = mix(earth, vec3(0.93, 0.92, 0.88), smoothstep(0.66, 0.7, evcRdNoise(vec2(u * 0.5 + 8.0, s * 0.12))) * 0.35);
+    vec3 edgeCol = mix(vec3(0.62, 0.6, 0.48), vec3(0.36, 0.38, 0.2), smoothstep(hw, hw + 0.6, au)) * (0.88 + dn * 0.24);
     float ragged = hw + (dn - 0.5) * 0.7;
     col = mix(earth, edgeCol, smoothstep(ragged - 0.25, ragged + 0.25, au));
   } else if (sec.x > 0.0) {
@@ -165,7 +163,7 @@ const FRAG_COLOR = /* glsl */ `
     float pnD = evcRdNoise(vec2(u * 0.12 + 11.0, s * 0.05));
     road *= 1.0 - smoothstep(0.45, 0.80, pnD) * 0.035;
     float cnD = evcRdNoise(vec2(u * 0.6 + 4.0, s * 0.45));
-    road *= 1.0 - (1.0 - smoothstep(0.0, 0.006, abs(cnD - 0.5))) * 0.05 * fadeEdge;
+    road *= 1.0 - (1.0 - smoothstep(0.0, 0.006, abs(cnD - 0.5))) * ${BOG ? '0.0' : '0.05'} * fadeEdge;
     float outside = smoothstep(hw - 0.12, hw + 0.12, au);
     // outside the asphalt: paved footpath inside a city (tier 4 streets and city roads), gravel shoulder in the country
     // Our Bogura (Roktim's highway photo 2026-12-06): the shoulder of a divided highway is PAVED light grey (about 2.7 m), only its last 0.4 m is gravel / earth
@@ -215,7 +213,7 @@ const FRAG_COLOR = /* glsl */ `
     float pn = evcRdNoise(vec2(u * 0.32 + 11.0, s * 0.07));
     road *= 1.0 - smoothstep(0.63, 0.645, pn) * ${BOG ? '0.03' : '0.10'};
     float cn = evcRdNoise(vec2(u * 1.9 + 4.0, s * 0.35));
-    road *= 1.0 - (1.0 - smoothstep(0.0, 0.025, abs(cn - 0.5))) * ${BOG ? '0.04' : '0.16'};
+    road *= 1.0 - (1.0 - smoothstep(0.0, 0.025, abs(cn - 0.5))) * ${BOG ? '0.0' : '0.16'};
     col = mix(road, gravel, smoothstep(hw - 0.12, hw + 0.12, au));
     // concrete median strip (fades into asphalt near junctions)
     float med = (1.0 - smoothstep(medW - 0.04, medW + 0.04, au)) * fadeMid;
@@ -239,7 +237,7 @@ const FRAG_COLOR = /* glsl */ `
     float pn2 = evcRdNoise(vec2(u * 0.4 + 7.0, s * 0.08));
     road *= 1.0 - smoothstep(0.64, 0.655, pn2) * ${BOG ? '0.03' : '0.09'};
     float cn2 = evcRdNoise(vec2(u * 2.1 + 9.0, s * 0.4));
-    road *= 1.0 - (1.0 - smoothstep(0.0, 0.03, abs(cn2 - 0.5))) * ${BOG ? '0.04' : '0.15'};
+    road *= 1.0 - (1.0 - smoothstep(0.0, 0.03, abs(cn2 - 0.5))) * ${BOG ? '0.0' : '0.15'};
     col = mix(road, gravel, smoothstep(hw - 0.12, hw + 0.12, au));
     float wear2 = 0.72 + 0.28 * evcRdNoise(vec2(u * 3.0, s * 1.3));
     // white edge lines

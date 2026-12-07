@@ -20,6 +20,7 @@ export interface Ctx2D {
   beginPath(): void; closePath(): void; moveTo(x: number, y: number): void; lineTo(x: number, y: number): void;
   bezierCurveTo(a: number, b: number, c: number, d: number, e: number, f: number): void;
   arc(x: number, y: number, r: number, a0: number, a1: number): void;
+  ellipse(x: number, y: number, rx: number, ry: number, rot: number, a0: number, a1: number): void;
   fill(): void; stroke(): void; fillRect(x: number, y: number, w: number, h: number): void; strokeRect(x: number, y: number, w: number, h: number): void;
   fillText(t: string, x: number, y: number): void;
   measureText(t: string): { width: number };
@@ -145,30 +146,36 @@ export function paintAirlinerFin(ctx: Ctx2D, W: number, H: number): void {
 }
 
 export function paintFighterFuselage(ctx: Ctx2D, W: number, H: number): void {
-  ctx.fillStyle = LIVERY.dark;
+  ctx.fillStyle = '#7d868e'; // air-superiority grey
   ctx.fillRect(0, 0, W, H);
   // belly a little darker
-  ctx.fillStyle = LIVERY.darkest; ctx.globalAlpha = 0.55; ctx.fillRect(0, 0.6 * H, W, 0.3 * H); ctx.globalAlpha = 1;
+  ctx.fillStyle = '#9aa2a9'; ctx.globalAlpha = 0.5; ctx.fillRect(0, 0.6 * H, W, 0.3 * H); ctx.globalAlpha = 1;
   // panel lines (stealth skin): thin dark lines along and across
-  ctx.strokeStyle = '#2a2f34'; ctx.lineWidth = Math.max(1, W / 1024);
+  ctx.strokeStyle = '#5a6268'; ctx.lineWidth = Math.max(1, W / 1024);
   for (let i = 1; i < 14; i++) { ctx.beginPath(); ctx.moveTo((i / 14) * W, 0); ctx.lineTo((i / 14) * W, H); ctx.stroke(); }
   for (const v of [0.1, 0.18, 0.32, 0.4, 0.6, 0.68, 0.82, 0.9]) { ctx.beginPath(); ctx.moveTo(0, v * H); ctx.lineTo(W, v * H); ctx.stroke(); }
   // panel shade patches (a lighter and a darker grey, like worn coating)
   ctx.globalAlpha = 0.22;
-  for (let i = 0; i < 36; i++) { const x = ((i * 137) % 100) / 100 * W, y = ((i * 71) % 100) / 100 * H; ctx.fillStyle = i % 2 ? '#7a828a' : '#262a2e'; ctx.fillRect(x, y, W / 18, H / 14); }
+  for (let i = 0; i < 36; i++) { const x = ((i * 137) % 100) / 100 * W, y = ((i * 71) % 100) / 100 * H; ctx.fillStyle = i % 2 ? '#9aa3aa' : '#5c646b'; ctx.fillRect(x, y, W / 18, H / 14); }
   ctx.globalAlpha = 1;
-  // green accent stripe behind the canopy and small leaf marks on both sides
-  const FL = 15.7, fx = (x: number): number => ((x + 7.8) / FL) * W;
-  ctx.fillStyle = LIVERY.green;
-  for (const v of [0.02, 0.48]) ctx.fillRect(fx(-1.6), (v - 0.012) * H, fx(1.4) - fx(-1.6), 0.024 * H);
-  for (const v of [0.0, 0.5]) { ctx.save(); ctx.translate(fx(2.7), v * H); ctx.scale(W / FL * 0.9, H / 5.0 * 0.9); drawLeaf(ctx, 1, LIVERY.green, '#ffffff'); ctx.restore(); }
+  // air force roundel (green disc with the red sun, like the flag) on both sides behind the intakes, and a small serial
+  const FL = 15.7, fx = (x: number): number => ((x + 7.5) / FL) * W;
+  for (const v of [0.0, 0.5]) {
+    ctx.save(); ctx.translate(fx(-2.2), v * H + (v === 0 ? 0.012 * H : -0.012 * H));
+    const rr = 0.05 * H;
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.ellipse(0, 0, rr * 1.12 * (H / W) * 2.6, rr * 1.12, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#006a4e'; ctx.beginPath(); ctx.ellipse(0, 0, rr * (H / W) * 2.6, rr, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f42a41'; ctx.beginPath(); ctx.ellipse(0, 0, rr * 0.5 * (H / W) * 2.6, rr * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
 }
 
 export function paintFighterFin(ctx: Ctx2D, W: number, H: number): void {
-  ctx.fillStyle = '#4a5157'; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#2d3236'; ctx.lineWidth = 2;
+  ctx.fillStyle = '#7c858d'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#4e565c'; ctx.lineWidth = 2;
   for (const f of [0.33, 0.66]) { ctx.beginPath(); ctx.moveTo(f * W, 0); ctx.lineTo(f * W, H); ctx.stroke(); }
-  ctx.save(); ctx.translate(0.5 * W, 0.55 * H); drawLeaf(ctx, 0.42 * W, LIVERY.green, '#ffffff'); ctx.restore();
-  ctx.fillStyle = '#e8ecee'; ctx.font = `bold ${Math.round(0.13 * H)}px Arial, Helvetica, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.save(); ctx.translate(0.5 * W, 0.25 * H); ctx.scale(1, -1); ctx.fillText('BOGURA', 0, 0); ctx.restore();
+  // fin flash: the Bangladesh flag (green with the red disc) near the top
+  const fw = 0.34 * W, fh = 0.2 * H, fx0 = 0.42 * W, fy0 = 0.62 * H;
+  ctx.fillStyle = '#006a4e'; ctx.fillRect(fx0, fy0, fw, fh);
+  ctx.fillStyle = '#f42a41'; ctx.beginPath(); ctx.ellipse(fx0 + fw * 0.45, fy0 + fh / 2, fh * 0.32, fh * 0.32, 0, 0, Math.PI * 2); ctx.fill();
 }

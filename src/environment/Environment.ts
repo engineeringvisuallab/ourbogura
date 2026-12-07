@@ -19,7 +19,31 @@ uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform float uGlow;
 uniform float uNight;
+uniform float uTime;
+uniform float uCloud;
 varying vec3 vDir;
+
+// ---- REAL CLOUDS (Roktim 2026-12-07 "akase megh nai"): a drifting layer of puffy cumulus, built only from noise (no textures):
+// a domain-warped fbm on a cloud plane about 1.5 km up, lit from the sun (thick parts darker underneath, bright sun-lit edges, silver lining
+// near the sun), thinning out towards the horizon. More and greyer clouds when the weather is overcast (uCloud).
+float cHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float cNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(cHash(i), cHash(i + vec2(1.0, 0.0)), u.x), mix(cHash(i + vec2(0.0, 1.0)), cHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float cFbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+  for (int i = 0; i < 6; i++) { v += a * cNoise(p); p = r * p * 2.03 + 11.7; a *= 0.5; }
+  return v;
+}
+float cloudField(vec2 uv) {
+  vec2 w = vec2(cFbm(uv * 0.6 + 3.1), cFbm(uv * 0.6 + 7.9));
+  float big = cFbm(uv * 0.22 + 1.7);           // where the cloud banks are (and the blue gaps between them)
+  float puff = cFbm(uv + w * 0.9);              // billowy detail
+  return puff * 0.62 + big * 0.5 - 0.06;
+}
 
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
@@ -33,6 +57,30 @@ void main() {
   vec3 col = mix(uHorizon, uZenith, pow(t, 0.55));
   float s = max(dot(d, uSunDir), 0.0);
   col += uSunColor * (pow(s, 600.0) * 3.0 + pow(s, 12.0) * uGlow);
+
+  // ---- clouds: drawn over the sun disc and the stars (after them, see the end)
+  float cA = 0.0; vec3 cCol = vec3(0.0);
+  if (d.y > 0.0) {
+    vec2 uv = d.xz / (d.y + 0.06) * 1.35 + vec2(uTime * 0.0045, uTime * 0.0018);
+    float cov = 0.47 - 0.2 * uCloud;
+    float n = cloudField(uv);
+    float dens = smoothstep(cov, cov + 0.13, n);
+    // light from the sun: sample the field a little towards the sun; more cloud there = this point is in the cloud's own shade
+    vec2 toSun = normalize(uSunDir.xz + 1e-4) * 0.09;
+    float n2 = cloudField(uv + toSun);
+    float lit = clamp(0.55 + (n - n2) * 4.0, 0.0, 1.0);
+    float thick = smoothstep(cov + 0.05, cov + 0.4, n);
+    float sunUp = smoothstep(-0.05, 0.25, uSunDir.y);
+    vec3 dayLit = mix(vec3(0.62, 0.66, 0.72), vec3(1.0, 0.99, 0.96), lit) * mix(1.0, 0.78, thick);
+    dayLit = mix(dayLit, dayLit * vec3(1.0, 0.86, 0.72), (1.0 - sunUp) * 0.8);            // sunrise / sunset tint
+    float sd = max(dot(d, uSunDir), 0.0);
+    dayLit += uSunColor * pow(sd, 18.0) * (1.0 - thick) * 1.2;                            // silver lining near the sun
+    vec3 grey = mix(vec3(0.5, 0.53, 0.57), vec3(0.72, 0.74, 0.77), lit);                  // overcast
+    cCol = mix(dayLit, grey, uCloud * 0.85);
+    cCol = mix(cCol, vec3(0.06, 0.07, 0.1) + uHorizon * 0.25, uNight);                    // night: dark clouds, faintly lit by the town
+    cCol = mix(cCol, uHorizon, smoothstep(0.25, 0.0, d.y) * 0.75);                        // aerial perspective near the horizon
+    cA = dens * smoothstep(0.0, 0.1, d.y) * 0.96;
+  }
 
   if (uNight > 0.001 && d.y > 0.0) {
     // stars: one random star per cell of a 3D grid on the sky, twinkling slowly; fade out towards the horizon
@@ -49,6 +97,7 @@ void main() {
     float md = max(dot(d, m), 0.0);
     col += vec3(0.82, 0.88, 1.0) * (smoothstep(0.99955, 0.99975, md) * 1.3 + pow(md, 60.0) * 0.1) * uNight;
   }
+  col = mix(col, cCol, cA);
   gl_FragColor = vec4(col, 1.0);
   #include <colorspace_fragment>
 }
@@ -125,7 +174,7 @@ export class Environment {
     this.skyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERT,
       fragmentShader: SKY_FRAG,
-      uniforms: { ...this.skyUniforms, uGlow: { value: 0.18 }, uNight: { value: 0 } },
+      uniforms: { ...this.skyUniforms, uGlow: { value: 0.18 }, uNight: { value: 0 }, uTime: { value: 0 }, uCloud: { value: 0 } },
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
@@ -299,7 +348,9 @@ export class Environment {
   /** Call every frame after the camera moved. */
   update(camera: THREE.Object3D, dt = 0): void {
     this.dayNight.update(dt);
+    this.skyMat.uniforms.uTime.value += dt;
     this.applyState();
+    this.skyMat.uniforms.uCloud.value = this.cloud;
     this.applyUnderwater();
     const c = camera.position;
     this.sky.position.copy(c);

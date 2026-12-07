@@ -1,3 +1,4 @@
+import { createAirplaneModel } from '../src/airplane/AirplaneModel';
 import { HelicopterModel } from '../src/aircraft/HelicopterModel';
 import * as THREE from 'three';
 import { VehicleModel } from '../src/vehicles/VehicleModel';
@@ -32,6 +33,13 @@ if (what === 'people') {
   if (q.get('side') === '1') g.rotation.y = Math.PI / 2;
   obj = g;
   cam.position.set(Number(q.get('cx') ?? 0), Number(q.get('cy') ?? 1.4), Number(q.get('cz') ?? 5.2)); cam.lookAt(Number(q.get('lx') ?? 0), Number(q.get('ly') ?? 0.95), 0);
+} else if (what === 'fighter' || what === 'airliner') {
+  const m = createAirplaneModel(what);
+  m.place(0, 0, 0, Number(q.get('hd') ?? 0), 0, 0); m.setGear(true);
+  obj = m.group;
+  const a = Number(q.get('a') ?? 0.7), d = Number(q.get('d') ?? 22);
+  cam.position.set(Math.sin(a) * d, Number(q.get('h') ?? 5), Math.cos(a) * d); cam.lookAt(0, Number(q.get('ly') ?? 1.5), 0);
+  cam.far = 2000; cam.updateProjectionMatrix();
 } else if (what === 'heli') {
   const m = new HelicopterModel();
   if (q.get('door')) { m.setDoor(-1, Number(q.get('door'))); m.setDoor(1, Number(q.get('door'))); }

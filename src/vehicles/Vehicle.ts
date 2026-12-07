@@ -418,9 +418,14 @@ export class Vehicle implements OrbitTarget {
     return out.set(this.renderPos.x, this.renderPos.y + 1.3, this.renderPos.z);
   }
 
+  /** Chase camera: ground speed (m/s). */
+  chaseSpeed(): number {
+    return Math.abs(this.speed);
+  }
+
   /** Camera yaw that puts the camera behind the car (only while driving fast enough to matter). */
   followYaw(): number | null {
-    if (Math.abs(this.speed) < 2.5) return null;
+    if (Math.abs(this.speed) < 1.2 || this.speed < -0.5) return null; // (reversing: the camera stays where it is)
     this.forwardVector(this.fwd);
     return Math.atan2(-this.fwd.x, -this.fwd.z);
   }

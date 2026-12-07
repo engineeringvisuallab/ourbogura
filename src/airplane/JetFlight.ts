@@ -90,7 +90,9 @@ export class JetFlight {
     if (s.onGround) {
       // ---- rolling on the ground: steer with the rudder (and A / D), the nose comes up above the rotation speed when you pull
       s.roll += (0 - s.roll) * Math.min(1, 6 * dt);
-      const steer = (c.yaw + c.roll) * J.yawRate * Math.min(1, s.speed / 14) * (s.speed > 60 ? 0.3 : 1);
+      // nose-wheel steering (Roktim: "only samnei jai"): sharp at taxi speed so the plane can be driven to the runway like a car, gentle on the take-off roll
+      const taxi = s.speed < 22 ? 0.85 : s.speed < 45 ? 0.4 : J.yawRate * 0.3;
+      const steer = clamp(c.yaw + c.roll, -1, 1) * taxi * Math.min(1, s.speed / 3);
       s.heading += steer * dt;
       const want = s.speed > J.vRotate * 0.9 && c.pitch > 0 ? 0.3 : 0;
       s.pitch += (want - s.pitch) * Math.min(1, 1.5 * dt);

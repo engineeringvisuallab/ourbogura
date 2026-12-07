@@ -703,6 +703,7 @@ export class Engine {
       onRide: (on) => (on ? this.orbit.setTarget(this.player, 70, 25, 220) : this.orbit.setTarget(this.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance)),
     });
     this.playerJet = new PlayerJet({
+      kind: Config.bogura.enabled ? 'fighter-old' : 'fighter',
       root: this.world.root,
       container,
       terrain: this.world.terrain,
@@ -1194,8 +1195,10 @@ export class Engine {
 
     // J: go to the airport (on foot only): stand next to the helipad, the terminal and the runway are right there
     if (this.input.wasPressed('KeyJ') && !this.vehicles.driver && !this.helis.pilot && !this.boats.skipper && !this.trainRider.riding && !this.planeRider.riding && !this.anyJetRiding && !this.cameraController.isFreeFly) {
-      const h = this.airport.spawns.helipad;
-      this.player.teleportTo(this.tmpVec.set(h.x + 12, this.world.terrain.airport.floorY + 3, h.z));
+      // Our Bogura: in front of the terminal, the passenger jet you can fly is at gate 0, the fighter jet on the military apron to the east
+      const c = this.airplanes.airport('old').curb;
+      this.player.teleportTo(this.tmpVec.set(c.x, this.world.terrain.airport.floorY + 3, c.z));
+      this.toast.show('✈ বিমানবন্দর: সামনে যাত্রীবাহী বিমান (F), পূর্ব দিকে সামরিক এপ্রনে ফাইটার জেট', 4500);
     }
 
     // ' (apostrophe): go to the SEA AIRPORT (on foot only): you stand in front of the terminal, the shuttle airliner and the fighters are right there
