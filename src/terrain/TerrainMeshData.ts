@@ -7,6 +7,7 @@ import { TunnelHoles, terrainTrianglesWithHoles } from '../rail/RailTunnel';
 import { buildPortMesh, getPortLayout, type PortMeshData } from '../port';
 import type { TerrainGenerator } from './TerrainGenerator';
 import { boguraRoadNet } from '../bogura/roads/BoguraRoadNet';
+import { boguraCharSand } from '../bogura/water/BoguraWater';
 
 /** Water surface for one chunk (rivers, lakes, sea). Vertices sit on the same grid as the terrain. */
 export interface WaterMeshData {
@@ -149,7 +150,29 @@ export function buildChunkMeshData(
   const bogNet = boguraRoadNet(); // OUR BOGURA: the numbered real roads instead of the (empty) EVCity network
   // (Our Bogura: no road colour in the near chunks: the ribbons are there, and the lattice-sampled colour made saw-tooth edges beside them)
   const roadMask = bogNet && lod < 2 ? null : buildRoadMask(bogNet ?? gen.roads, cx, cz, n, total);
-  const cityMask = buildCityMask(gen, cx, cz, n, total);
+  let cityMask = buildCityMask(gen, cx, cz, n, total);
+  // OUR BOGURA CHAR SAND (2026-12-07): the chars of the Jamuna are sand. Written as a NEGATIVE value into the city mask (the shader reads
+  // clamp(vCity) as city green and clamp(-vCity) as char sand), so no new vertex attribute is needed.
+  if (Config.bogura.enabled) {
+    let any = false;
+    const vals = new Float32Array(vcount);
+    for (let j = 0; j < vn; j++)
+      for (let i = 0; i < vn; i++) {
+        const v = boguraCharSand(ox + i * step, oz + j * step);
+        if (v > 0) { vals[j * vn + i] = v; any = true; }
+      }
+    if (any) {
+      const m = cityMask ?? new Float32Array(total);
+      for (let k = 0; k < vcount; k++) if (vals[k] > 0 && m[k] <= 0) m[k] = -vals[k];
+      for (let k = 0; k < vn; k++) {
+        m[vcount + k] = m[k];
+        m[vcount + vn + k] = m[n * vn + k];
+        m[vcount + 2 * vn + k] = m[k * vn];
+        m[vcount + 3 * vn + k] = m[k * vn + n];
+      }
+      cityMask = m;
+    }
+  }
   // lattice heights for the road ribbon: the chunk's own padded grid where it reaches, the generator beyond it
   const outside = new Map<number, number>();
   const lattice = (li: number, lj: number): number => {

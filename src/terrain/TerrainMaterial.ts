@@ -120,6 +120,9 @@ float evcTriNoise(vec3 p, vec3 n, float s) {
   w /= (w.x + w.y + w.z);
   return evcNoise(p.yz * s) * w.x + evcNoise(p.zx * s) * w.y + evcNoise(p.xy * s) * w.z;
 }
+float lakeGateC(vec2 wp, vec2 cam, float wy) {
+  return abs(wy) < 0.5 ? 1.0 : 1.0 - smoothstep(110.0, 180.0, distance(wp, cam));
+}
 float evcBayer4(vec2 p) {
   int x = int(mod(p.x, 4.0));
   int y = int(mod(p.y, 4.0));
@@ -198,6 +201,18 @@ const FRAG_COLOR = /* glsl */ `
   float snowAmtPre = smoothstep(340.0, 400.0, h + (nLow - 0.5) * 60.0) * (1.0 - smoothstep(0.30, 0.55, slope)) * (1.0 - cl);
   float sandAmt = 1.0 - smoothstep(1.5, 7.0 + nMid * 3.0, h);
   col = mix(col, sand, sandAmt * (1.0 - rockAmt * 0.6));
+  // OUR BOGURA CHAR SAND (2026-12-07): the Jamuna chars are pale grey-beige river sand (silt), with wind ripples, darker wet sand at the
+  // waterline and a few drier white patches. vCity < 0 carries the sand weight (TerrainMeshData).
+  float charSand = clamp(-vCity, 0.0, 1.0);
+  if (charSand > 0.001) {
+    float rip = sin(dot(ap, vec2(0.62, 0.79)) * 3.1 + nMid * 9.0 + nHi * 3.0) * 0.5 + 0.5;
+    vec3 cs = mix(vec3(0.90, 0.88, 0.83), vec3(0.95, 0.94, 0.90), nHi * 0.5 + rip * 0.5); // Jamuna char: very pale, almost white silver-grey sand
+    cs = mix(cs, vec3(0.98, 0.97, 0.94), smoothstep(0.55, 0.85, evcNoise(ap * 0.012 + 2.7)) * 0.7); // dry, sun-bleached white patches
+    cs = mix(cs, vec3(0.84, 0.81, 0.74), smoothstep(0.60, 0.85, evcNoise(ap * 0.035 + 8.1)) * 0.25); // faint silty patches
+    float wetBand = (1.0 - smoothstep(0.05, 1.2, h - uWaterY)) * lakeGateC(vWPos.xz, uWaterCam, uWaterY);
+    cs = mix(cs, vec3(0.66, 0.63, 0.56), wetBand * 0.7);
+    col = mix(col, cs, charSand);
+  }
   // SEABED (sea below sea level, lakes / rivers below the water level near the camera): rippled sand, dark algae patches,
   // fading into blue-green gloom with depth - instead of a plain dark mud.
   float inW = smoothstep(-0.1, 0.4, uWaterY - h);
@@ -228,6 +243,7 @@ const FRAG_COLOR = /* glsl */ `
     vec3 det = mix(dGrass, dSoil, wSoil);
     det = mix(det, dRock, rockAmt);
     det = mix(det, dSand, sandAmt * (1.0 - rockAmt * 0.6));
+    det = mix(det, mix(vec3(1.0), dSand, 0.18), charSand); // char sand: only a faint grain (the texture is darker yellow sand)
     det = mix(det, vec3(1.0), clamp(snowAmtPre, 0.0, 1.0) * 0.8);
     col *= mix(vec3(1.0), det, strength);
     // the wet seabed stays dark and plain

@@ -1,6 +1,7 @@
 import { onOsmRoad } from '../bogura/OsmRoads';
 import { landBlocked } from '../bogura/land/Land';
 import { townBuiltAt } from '../bogura/town/TownBlock';
+import { boguraCharSand } from '../bogura/water/BoguraWater';
 import { Config } from '../core/Config';
 import type { CityPlan } from '../city/CityPlan';
 import type { TerrainGenerator } from '../terrain/TerrainGenerator';
@@ -82,6 +83,7 @@ export class GrassPlacer {
   private blocked(x: number, z: number): boolean {
     if (Config.bogura.enabled) { // OUR BOGURA: the OSM roads + the real areas + the town buildings + the EVCity places
       if (onOsmRoad(x, z, 0.6) || landBlocked(x, z, 0.3) || townBuiltAt(x, z, 0.5)) return true;
+      if (boguraCharSand(x, z) > 0.5) return true; // bare sand char of the Jamuna: no grass (2026-12-07)
       const g = this.gen;
       return g.airport.contains(x, z, 1) || g.airportSea.contains(x, z, 1) || g.army.contains(x, z, 1) || g.mall.contains(x, z, 1) || g.library.contains(x, z, 1) || g.protoBuilding.contains(x, z, 1);
     }

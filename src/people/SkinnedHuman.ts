@@ -150,9 +150,13 @@ export function buildSkinnedBody(look: Appearance, mat: (colour: number) => THRE
     solidMesh(geo, colour, head).scale.set(P.headX, 1, P.headZ);
   };
   addHead(look.beard ? heads.hairBeard : heads.hair, look.hair);
-  if (look.headwear === 'cap') addHead(heads.cap, look.headwearColor);
-  else if (look.headwear === 'helmet') addHead(heads.helmet, look.headwearColor);
-  else if (look.headwear === 'topi') addHead(heads.topi, look.headwearColor);
+  // hats sit OVER the (fuller) hair: a little bigger, so no hair pokes through them
+  const hat = (geo: THREE.BufferGeometry, k: number, kz = k): void => {
+    solidMesh(geo, look.headwearColor, head).scale.set(P.headX * k, k, P.headZ * kz);
+  };
+  if (look.headwear === 'cap') hat(heads.cap, 1.07);
+  else if (look.headwear === 'helmet') hat(heads.helmet, 1.06);
+  else if (look.headwear === 'topi') hat(heads.topi, 1.04, 1.24);
   if (look.vest) solidMesh(base.stripes, 0xe5e4d7, chest);
 
   // ---- eyelids: a skin-coloured shell over each eye; scale.y = 0.3 (resting) .. 1 (closed), see HumanMotion.blink ----

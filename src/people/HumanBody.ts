@@ -165,8 +165,10 @@ function geoms(): Geoms {
 
   // ---- hair: short cut (tilted dome, nape) + eyebrows ----
   const hairParts = [
-    cap(grow(1.07), [0, HEAD_Y + 0.003, -0.004], 0, Math.PI * 0.46, 0, Math.PI * 2, -0.32),
-    sph([0.093, 0.08, 0.085], [0, 0.715, -0.035], 10, 7),
+    // REAL HAIR (2026-12-07): the old dome was built for the small rigid head and sank into the bigger skinned skull at the front / top,
+    // so many people looked bald with a ring of hair. This one wraps the skinned skull: hairline ~5 cm above the brows, full crown, nape at the back.
+    cap([0.088, 0.112, 0.112], [0, 0.805, -0.006], 0, Math.PI * 0.5, 0, Math.PI * 2, -0.45),
+    sph([0.072, 0.07, 0.08], [0, 0.745, -0.04], 10, 7),
     sph([0.022, 0.005, 0.008], [-0.037, 0.796, 0.099], 8, 5), // eyebrows
     sph([0.022, 0.005, 0.008], [0.037, 0.796, 0.099], 8, 5),
   ];

@@ -159,6 +159,23 @@ export function boguraGreenCharLand(x: number, z: number): number {
   return c >= 4 ? c * 0.05 : -1;
 }
 
+/**
+ * SAND on the chars (Roktim 2026-12-07: "jamuna er char er ground hobe sand"). 0..1 per (x, z): 1 on a bare char and its shallow slopes into the
+ * water, about 0.35 on a GREEN char (sandy soil with grass on it), 0 off the chars. Used by the terrain colour (TerrainMeshData) and to keep grass off.
+ */
+export function boguraCharSand(x: number, z: number): number {
+  const ti = Math.floor(x / CH_TILE), tj = Math.floor(z / CH_TILE);
+  const k = CHAR_INDEX.get(tileKey(ti, tj));
+  if (k === undefined) return 0;
+  const cc = boguraCharCode(x, z);
+  if (cc <= -85) return 0;
+  const t = Math.min(1, (cc + 85) / 45); // fades in on the char slope below the water
+  const i = Math.min(CH_N - 1, Math.floor((x - ti * CH_TILE) / CH_CELL)), j = Math.min(CH_N - 1, Math.floor((z - tj * CH_TILE) / CH_CELL));
+  const o = k * CH_N * CH_N + j * CH_N + i;
+  const green = CHAR_GREEN[o] && CHAR[o] >= 4;
+  return t * t * (3 - 2 * t) * (green ? 0.35 : 1);
+}
+
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 /** Bed slope inside the water: the bed reaches the full depth at INNER x depth metres from the edge (1:2.5). */

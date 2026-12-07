@@ -57,14 +57,14 @@ export function randomAppearance(r: () => number): Appearance {
   // Keep a few recognizable silhouettes from the supplied reference: site engineer,
   // traditional topi wearer, cap-wearing pedestrian, and a plain/casual pedestrian.
   // Leave a fifth of the population freely randomized so the city does not look cloned.
-  if (archetype < 0.18) {
+  if (archetype < 0.04) { // (2026-12-07: was 18 %: a street full of helmet + orange vest workers looked like a building site, not Bogura)
     return {
       skin, hair: 0x211b16, shirt: 0xff7519, pants: pick([0x17477c, 0x204d83, 0x2f4a7a], r),
       shoes: 0x242424, scale: height, headwear: 'helmet', headwearColor: 0xffd21f,
       vest: true, beard: r() < 0.18, bodyType,
     };
   }
-  if (archetype < 0.37) {
+  if (archetype < 0.3) {
     const panjabi = r() < 0.45; // the traditional look: long panjabi over a white pyjama
     return {
       skin, hair, shirt: panjabi ? pick([0xf2efe6, 0xdcd6c4, 0xcfe0d4, 0xb9c9e0], r) : pick([0x2f7d5b, 0x347b5a, 0x4a8065], r),
@@ -193,6 +193,20 @@ export class PersonModel {
   /** RAIN: the umbrella (built on the first rain) and whether this person wants it up. */
   private umbrella: Umbrella | null = null;
   private umbrellaWant = false;
+  /**
+   * REAL STANCE (2026-12-07): a standing person is never a symmetric statue. Each person gets their own relaxed pose: the weight on one leg (the
+   * other knee a little bent and the foot a little forward / out), the hips tilted over the standing leg, the shoulders the other way, the arms
+   * a little away from the body with soft elbows, the head a little tilted. The pose slowly changes sides now and then.
+   */
+  private stance = {
+    side: Math.random() < 0.5 ? -1 : 1,
+    abd: 0.07 + Math.random() * 0.07,
+    elbow: -0.22 - Math.random() * 0.22,
+    knee: 0.1 + Math.random() * 0.12,
+    tilt: (Math.random() - 0.5) * 0.12,
+    swapT: 6 + Math.random() * 14,
+    w: 0,
+  };
 
   constructor(readonly look: Appearance) {
     const rig = buildHuman(look, mat);
@@ -311,7 +325,12 @@ export class PersonModel {
 
   setSeated(on: boolean, pose: SeatPose = SIT_POSE): void {
     this.seated = on;
-    if (on) resetPose(this.rig);
+    if (on) {
+      resetPose(this.rig);
+      this.legL.rotation.z = this.legR.rotation.z = 0; // no standing stance on a seat
+      this.armL.rotation.z = this.armR.rotation.z = 0;
+      this.stance.w = 0;
+    }
     if (on && this.umbrella) {
       this.umbrella.open = 0;
       this.umbrella.root.visible = false;
@@ -406,9 +425,12 @@ export class PersonModel {
     const k = Math.min(1, 14 * dt);
     this.idleT += dt;
     if (this.lod === 0) blink(this.rig, dt);
-    if (this.armL.rotation.z !== 0 && !this.aimer.active) {
-      this.armL.rotation.z *= 1 - k;
-      this.armR.rotation.z *= 1 - k;
+    // arms hang a little away from the body (real stance) when standing; close to the body while walking / running
+    const st = this.stance;
+    st.w += ((mode === 'idle' && !this.work && !this.aiming && !this.gun ? 1 : 0) - st.w) * Math.min(1, 3 * dt);
+    if (!this.aimer.active) {
+      this.armL.rotation.z += (-st.abd * st.w - 0.03 - this.armL.rotation.z) * k;
+      this.armR.rotation.z += (st.abd * st.w + 0.03 - this.armR.rotation.z) * k;
     }
     const ease = (g: THREE.Object3D, target: number) => {
       g.rotation.x += (target - g.rotation.x) * k;
@@ -426,17 +448,29 @@ export class PersonModel {
       const elbow = mode === 'run' ? -1.0 : -0.3;
       ease(this.foreL, elbow);
       ease(this.foreR, this.gun ? -0.1 : elbow);
+      this.legL.rotation.z -= this.legL.rotation.z * k; // (standing feet apart -> straight again)
+      this.legR.rotation.z -= this.legR.rotation.z * k;
       gait(this.rig, this.phase, amp, mode === 'run', k);
     } else {
       relax(this.rig, this.idleT, k, true);
-      ease(this.legL, 0);
-      ease(this.legR, 0);
-      ease(this.shinL, 0);
-      ease(this.shinR, 0);
-      ease(this.armL, 0);
-      ease(this.armR, 0);
-      ease(this.foreL, ELBOW_REST);
-      ease(this.foreR, this.gun ? -0.05 : ELBOW_REST);
+      // weight on one leg: the free leg's knee bends a little and its foot steps a little forward; the hips drop on the free side
+      st.swapT -= dt;
+      if (st.swapT <= 0) { st.side = -st.side; st.swapT = 8 + Math.random() * 16; }
+      const w = st.w;
+      const freeL = st.side < 0; // st.side = the side that carries the weight (-1 = left)
+      ease(this.legL, (freeL ? -0.06 : 0.015) * w);
+      ease(this.legR, (freeL ? 0.015 : -0.06) * w);
+      ease(this.shinL, (freeL ? st.knee : 0) * w);
+      ease(this.shinR, (freeL ? 0 : st.knee) * w);
+      this.legL.rotation.z += ((freeL ? -0.05 : -0.02) * w - this.legL.rotation.z) * k; // feet a little apart
+      this.legR.rotation.z += ((freeL ? 0.02 : 0.05) * w - this.legR.rotation.z) * k;
+      this.pivot.rotation.z += (st.side * 0.035 * w - this.pivot.rotation.z) * k; // hip tilt over the standing leg
+      if (this.rig.chest) this.rig.chest.rotation.z += (-st.side * 0.03 * w - this.rig.chest.rotation.z) * k; // shoulders the other way
+      if (this.rig.head) this.rig.head.rotation.z += (st.tilt * w - this.rig.head.rotation.z) * k;
+      ease(this.armL, -0.04 * w);
+      ease(this.armR, -0.04 * w);
+      ease(this.foreL, ELBOW_REST + (st.elbow - ELBOW_REST) * w);
+      ease(this.foreR, this.gun ? -0.05 : ELBOW_REST + (st.elbow * 0.85 - ELBOW_REST) * w);
     }
     if (this.work) this.applyWork(dt);
     else if (Math.abs(this.pivot.rotation.x) > 0.002) ease(this.pivot, 0);
