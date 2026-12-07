@@ -468,6 +468,31 @@ export class Helicopter implements OrbitTarget {
 
   update(alpha: number, dt: number): void {
     this.syncModel(alpha, dt);
+    // doors (boarding) and the pilot in the cockpit
+    for (let i = 0; i < 2; i++) {
+      if (this.doorGoal[i] === 0 && this.doorT[i] === 0) continue;
+      if (this.doorGoal[i] === 1 && this.doorT[i] >= 1) {
+        this.doorHold[i] -= dt;
+        if (this.doorHold[i] <= 0) this.doorGoal[i] = 0;
+      }
+      this.doorT[i] = this.doorGoal[i] === 1 ? Math.min(1, this.doorT[i] + dt / 0.35) : Math.max(0, this.doorT[i] - dt / 0.35);
+      const t = this.doorT[i];
+      this.model.setDoor(i === 0 ? -1 : 1, t * t * (3 - 2 * t));
+    }
+    this.model.setPilot(this.occupied && !this.boardingNow);
+  }
+
+  private doorT = [0, 0];
+  private doorGoal = [0, 0];
+  private doorHold = [0, 0];
+  /** true while the getting in / out animation shows its own person (the seated pilot is hidden meanwhile) */
+  boardingNow = false;
+
+  /** Open a cabin door and shut it again after `hold` s. side -1 = pilot's (-X) door, +1 = the other. */
+  openDoor(hold: number, side = -1): void {
+    const i = side < 0 ? 0 : 1;
+    this.doorGoal[i] = 1;
+    this.doorHold[i] = hold;
   }
 
   private syncModel(alpha: number, dt: number): void {

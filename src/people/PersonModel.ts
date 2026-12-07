@@ -59,7 +59,8 @@ export function randomAppearance(r: () => number): Appearance {
   // Leave a fifth of the population freely randomized so the city does not look cloned.
   if (archetype < 0.04) { // (2026-12-07: was 18 %: a street full of helmet + orange vest workers looked like a building site, not Bogura)
     return {
-      skin, hair: 0x211b16, shirt: 0xff7519, pants: pick([0x17477c, 0x204d83, 0x2f4a7a], r),
+      // t-shirt under the orange vest (reference photo: grey, white, navy, black t-shirts)
+      skin, hair: 0x211b16, shirt: pick([0x8a8d90, 0xe9e7e2, 0x24324a, 0x2a2a2c, 0x5d6b78], r), pants: pick([0x17477c, 0x204d83, 0x2f4a7a], r),
       shoes: 0x242424, scale: height, headwear: 'helmet', headwearColor: 0xffd21f,
       vest: true, beard: r() < 0.18, bodyType,
     };
@@ -113,7 +114,7 @@ export function randomAppearance(r: () => number): Appearance {
 export const ENGINEER_LOOK: Appearance = {
   skin: 0xe0b08a,
   hair: 0x2a1d14,
-  shirt: 0xff7a1a,
+  shirt: 0x2a3550, // navy t-shirt under the orange vest
   pants: 0x2f4a7a,
   shoes: 0x3a2a1a,
   scale: 1,

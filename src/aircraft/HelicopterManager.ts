@@ -10,6 +10,8 @@ import type { HelicopterHUD } from '../ui/HelicopterHUD';
 import type { VehicleManager } from '../vehicles';
 import { Helicopter, type FlightInput, type HelicopterDeps } from './Helicopter';
 import { HelicopterAudio } from './HelicopterAudio';
+import { HelicopterModel } from './HelicopterModel';
+import { Boarding } from '../vehicles/Boarding';
 
 export interface HelicopterManagerDeps {
   heli: HelicopterDeps;
@@ -123,13 +125,14 @@ export class HelicopterManager {
   /** Key presses (once per frame). Returns true if F was used here (so the car logic must ignore it). */
   handleKeys(): boolean {
     const inp = this.d.input;
+    if (this.anim) return inp.wasPressed('KeyF'); // getting in / out: F does nothing else meanwhile
     const pilot = this.pilot;
     if (pilot) {
       if (inp.wasPressed('KeyH')) pilot.engineOn = !pilot.engineOn;
       if (inp.wasPressed('KeyX')) pilot.assist = !pilot.assist;
       if (inp.wasPressed('KeyR')) pilot.reset();
       if (inp.wasPressed('KeyF')) {
-        this.exit();
+        this.startExit();
         return true;
       }
       return false;
@@ -137,15 +140,76 @@ export class HelicopterManager {
     if (inp.wasPressed('KeyF') && !this.d.vehicles.driver) {
       const near = this.nearest(ENTER_DIST);
       if (near && near.dist <= this.carDistance()) {
-        this.enter(near.heli);
+        this.startEnter(near.heli);
         return true;
       }
     }
     return false;
   }
 
+  // ---- REAL GETTING IN / OUT (2026-12-07, Roktim: "helicopter a uthar system"): walk to the cabin door, it opens, step in, sit down ----
+  private anim: Boarding<Helicopter> | null = null;
+  private readonly geo = { g: HelicopterModel.GROUND_Y, hx: HelicopterModel.HALF_X, seat: HelicopterModel.SEAT };
+
+  private startEnter(h: Helicopter): void {
+    const pm = this.d.player.model.root;
+    pm.updateWorldMatrix(true, false);
+    const start = pm.getWorldPosition(new THREE.Vector3());
+    h.model.root.updateWorldMatrix(true, false);
+    h.model.root.worldToLocal(start);
+    const q = h.model.root.getWorldQuaternion(new THREE.Quaternion());
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    const heading = pm.rotation.y - Math.atan2(f.x, f.z);
+    const side = start.x > 0 ? 1 : -1; // the nearer door
+    this.clearTourTarget(h);
+    h.releaseAutopilot();
+    h.occupied = true; // nobody else takes it meanwhile
+    h.boardingNow = true;
+    this.d.player.setInVehicle(true);
+    this.anim = new Boarding(h, 'in', start, heading, side, this.geo);
+  }
+
+  private startExit(): void {
+    const h = this.pilot!;
+    const t = h.telemetry();
+    if (t.agl > 1.5 || t.speed > 3) return; // only when landed and stopped
+    this.pilot = null;
+    h.engineOn = false;
+    h.boardingNow = true;
+    this.d.helicopterHud.hide();
+    this.audio.stop();
+    this.anim = new Boarding(h, 'out', new THREE.Vector3(), 0, -1, this.geo);
+  }
+
+  private tickAnim(dt: number): void {
+    const a = this.anim;
+    if (!a) return;
+    const h = a.v;
+    const alive = this.helis.includes(h);
+    if (!alive || a.update(dt)) {
+      this.anim = null;
+      h.boardingNow = false;
+      if (a.mode === 'in') {
+        a.dispose();
+        h.occupied = false;
+        if (alive) this.enter(h);
+        else this.d.player.setInVehicle(false);
+        return;
+      }
+      const p = a.feetScene(new THREE.Vector3());
+      a.dispose();
+      this.d.heli.origin.toWorld(p, this.tmp);
+      this.tmp.y = this.d.heli.terrain.heightAt(this.tmp.x, this.tmp.z) + Config.player.height / 2 + 0.3;
+      h.occupied = false;
+      this.d.player.setInVehicle(false);
+      this.d.player.teleportTo(this.tmp);
+      this.d.orbit.setTarget(this.d.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance);
+    }
+  }
+
   /** Every frame. `focus` = world position of the camera (decides which helicopters are simulated). */
   update(dt: number, alpha: number, focus: THREE.Vector3): void {
+    this.tickAnim(dt);
     for (const h of this.helis) {
       h.getWorldPosition(this.tmp);
       const dist = Math.hypot(this.tmp.x - focus.x, this.tmp.z - focus.z);
@@ -209,7 +273,8 @@ export class HelicopterManager {
     this.audio.start();
   }
 
-  private exit(): void {
+  /** Old instant exit (kept for reference / emergencies). */
+  exit(): void {
     const h = this.pilot!;
     const t = h.telemetry();
     if (t.agl > 1.5 || t.speed > 3) return; // only when landed and stopped

@@ -189,6 +189,16 @@ export function buildParts(type: BodyType, lod: 0 | 1, outfit: Outfit): Part[] {
   return parts;
 }
 
+/** Hi-vis vest body (2026-12-07, like Roktim's reference photo: an orange vest OVER the t-shirt, sleeveless): a shell a little outside
+ *  the shirt from the waist to the chest, chest-bone space, static like the stripes. */
+export function buildVest(type: BodyType): TubeData[] {
+  const P = propsOf(type);
+  const body = { sx: P.torsoX, sz: P.torsoZ };
+  const out = [tubeData(slice(TORSO, 1.03, 1.43, { ...body, grow: 0.013 }), SEG_BODY, false)];
+  for (const t of out) for (let i = 1; i < t.pos.length; i += 3) t.pos[i] -= J.chest;
+  return out;
+}
+
 /** Reflective vest bands + shoulder straps (static, not skinned; positions in the CHEST bone's space). */
 export function buildStripes(type: BodyType): TubeData[] {
   const P = propsOf(type);

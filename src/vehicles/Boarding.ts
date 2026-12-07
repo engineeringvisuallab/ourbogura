@@ -12,10 +12,22 @@ import type { Vehicle } from './Vehicle';
  * Car-local frame (the car model root): nose = +Z, the driver's door is on the -X side (right-hand drive), ground = groundY(spec).
  */
 
+/** Anything you can get into with this animation: a car, a helicopter. */
+export interface BoardTarget {
+  model: { root: THREE.Object3D };
+  openDoor(hold: number, side?: number): void;
+}
+/** Where the door, ground and seat are (model-local). Cars take it from their spec; others pass it. */
+export interface BoardGeo {
+  g: number;
+  hx: number;
+  seat: { x: number; y: number; z: number; scale: number };
+}
+
 const smooth = (t: number): number => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const lerpAngle = (a: number, b: number, t: number): number => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * t;
 
-export class Boarding {
+export class Boarding<T extends BoardTarget = Vehicle> {
   readonly actor = new PersonModel(ENGINEER_LOOK);
   private t = 0;
   private phase = 0;
@@ -34,10 +46,15 @@ export class Boarding {
    * `mode` in = from `start` (car-local feet position) to the seat; out = from the seat to the door point.
    * `startHeading` = the walker's facing (car-local rotation.y) at the start of "in".
    */
-  constructor(readonly v: Vehicle, readonly mode: 'in' | 'out', private start: THREE.Vector3, startHeading = 0, readonly side = -1) {
-    const s = v.spec;
-    this.g = groundY(s);
-    const hx = s.half.x;
+  constructor(readonly v: T, readonly mode: 'in' | 'out', private start: THREE.Vector3, startHeading = 0, readonly side = -1, geo?: BoardGeo) {
+    const s = geo
+      ? { seat: geo.seat }
+      : (() => {
+          const sp = (v as unknown as Vehicle).spec;
+          return { seat: sp.seat };
+        })();
+    this.g = geo ? geo.g : groundY((v as unknown as Vehicle).spec);
+    const hx = geo ? geo.hx : (v as unknown as Vehicle).spec.half.x;
     // `side` -1 = the driver's door (-X), +1 = the passenger's door (+X): from there he slides across to the driver's seat
     this.face = -side * (Math.PI / 2); // facing the car from the door point
     this.door = new THREE.Vector3(side * (hx + 0.5), this.g, s.seat.z + 0.2);

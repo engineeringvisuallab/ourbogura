@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { Appearance } from './PersonModel';
 import type { HumanRig } from './HumanBody';
 import { BONE, HEAD_LIFT, HIP_X, J, SHOULDER_X, propsOf, type BodyType } from './SkinMath';
-import { SLOTS, buildParts, buildStripes, type Outfit, type Part } from './BodyParts';
+import { SLOTS, buildParts, buildStripes, buildVest, type Outfit, type Part } from './BodyParts';
 
 /**
  * A realistic person as ONE continuous skinned mesh on a 17-bone skeleton (bone names follow Mixamo, so a scanned GLB
@@ -31,6 +31,8 @@ interface Base {
   geometry: THREE.BufferGeometry;
   /** Reflective vest bands (not skinned, parented to the chest bone, chest-bone space). */
   stripes: THREE.BufferGeometry;
+  /** hi-vis vest body (over the shirt) */
+  vest: THREE.BufferGeometry;
 }
 
 const bases = new Map<string, Base>();
@@ -68,7 +70,8 @@ function buildBase(type: BodyType, lod: 0 | 1, outfit: Outfit): Base {
   const merged = lists.map((l) => mergeGeometries(l, false));
   const geometry = mergeGeometries(merged, true);
   const stripes = mergeGeometries(buildStripes(type).map((t) => plainGeo(t.pos, t.idx)), false);
-  return { geometry, stripes };
+  const vest = mergeGeometries(buildVest(type).map((t) => plainGeo(t.pos, t.idx)), false);
+  return { geometry, stripes, vest };
 }
 
 function headParts(hp: HeadParts): NonNullable<typeof headCache> {
@@ -157,7 +160,10 @@ export function buildSkinnedBody(look: Appearance, mat: (colour: number) => THRE
   if (look.headwear === 'cap') hat(heads.cap, 1.07);
   else if (look.headwear === 'helmet') hat(heads.helmet, 1.06);
   else if (look.headwear === 'topi') hat(heads.topi, 1.04, 1.24);
-  if (look.vest) solidMesh(base.stripes, 0xe5e4d7, chest);
+  if (look.vest) {
+    solidMesh(base.vest, 0xff6a10, chest); // orange hi-vis vest over the t-shirt
+    solidMesh(base.stripes, 0xe5e4d7, chest);
+  }
 
   // ---- eyelids: a skin-coloured shell over each eye; scale.y = 0.3 (resting) .. 1 (closed), see HumanMotion.blink ----
   if (!lidGeo) {

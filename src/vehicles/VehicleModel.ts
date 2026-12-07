@@ -1817,8 +1817,9 @@ export class VehicleModel {
     const dark = this.mat(0x12171b);
     const trim = this.mat(0x2b3238);
     const teal = this.mat(EV_TEAL, { emissive: 0x0d6f5d });
-    const glass = this.mat(0x0f1a22, { transparent: true, opacity: 0.55 });
-    glass.userData.baseOpacity = 0.55;
+    // CLEAR GLASS (2026-12-07, Roktim: "bus er seat gula akhono dekha jai na"): light, see-through glass like the cars
+    const glass = this.mat(0x8fa6b4, { transparent: true, opacity: 0.26, depthWrite: false });
+    glass.userData.baseOpacity = 0.26;
     this.glassMats.push(glass);
     const lampW = this.mat(0xf2fbff, { emissive: 0xa9dcff });
     const tail = this.mat(0xd01818, { emissive: 0x4d0505 });
@@ -1830,7 +1831,9 @@ export class VehicleModel {
 
     // ---- shell: lower body with real wheel arches, nose and tail caps, black glass band, roof ----
     const poly: [number, number][] = [[-4.85, 0.38], ...this.arch(WZ[1], 0.5, 0.68, 0.38), ...this.arch(WZ[0], 0.5, 0.68, 0.38), [4.85, 0.38], [4.85, 1.3], [-4.85, 1.3]];
-    this.profile(poly, -W, W, 0.05, white, 0);
+    // HOLLOW BODY: two side walls (not one solid block whose top was a lid across the whole cabin at the window line)
+    this.profile(poly, -W, -W + 0.07, 0.02, white, 0);
+    this.profile(poly, W - 0.07, W, 0.02, white, 0);
     this.uloft([
       { z: 4.8, w: W, hb: 0.38, ht: 1.3, r: 0.06, rb: 0.08 },
       { z: 5.15, w: 1.26, hb: 0.42, ht: 1.24, r: 0.1, rb: 0.12 },
@@ -1844,14 +1847,14 @@ export class VehicleModel {
     // dark wheel wells + black rocker panel
     for (const z of WZ) for (const s of [-1, 1]) this.box(0.04, 1.05, 1.5, dark, s * 0.86, this.gy + 0.78, z, 0);
     for (const s of [-1, 1]) this.boxG(0.02, 0.17, 9.6, trim, s * (W + 0.006), 0.47, 0, 2);
-    this.uloft([
+    this.loft([
       { z: -5.22, w: 1.18, hb: 1.3, ht: 2.34, r: 0.2, rb: 0 },
       { z: -4.95, w: 1.27, hb: 1.3, ht: 2.52, r: 0.12, rb: 0 },
       { z: -4.5, w: 1.275, hb: 1.3, ht: 2.55, r: 0.05, rb: 0 },
       { z: 4.4, w: 1.275, hb: 1.3, ht: 2.55, r: 0.05, rb: 0 },
       { z: 4.95, w: 1.26, hb: 1.3, ht: 2.5, r: 0.1, rb: 0 },
       { z: 5.23, w: 1.15, hb: 1.3, ht: 1.88, r: 0.12, rb: 0 },
-    ], glass, 4);
+    ], glass, 4, this.root, this.gy, true); // open bottom: no glass sheet across the cabin
     this.uloft([
       { z: -5.25, w: 1.12, hb: 2.4, ht: 2.92, r: 0.2, rb: 0.05 },
       { z: -4.8, w: 1.27, hb: 2.48, ht: 3.05, r: 0.28, rb: 0.04 },
@@ -1878,7 +1881,7 @@ export class VehicleModel {
     this.fuse(pil, white, 4);
     for (const s of [-1, 1]) this.rbox(0.012, 0.045, 9.7, 0.005, teal, s * (W + 0.008), 1.22, 0, 2);
     for (const zc of [3.15, -0.3]) {
-      this.rbox(0.03, 2.02, 1.28, 0.02, dark, W + 0.012, 1.46, zc, 3); // door glass
+      this.rbox(0.03, 2.02, 1.28, 0.02, glass, W + 0.012, 1.46, zc, 3); // door glass (see-through)
       this.rbox(0.04, 2.0, 0.025, 0.004, silver, W + 0.02, 1.46, zc, 3); // meeting stile
       this.rbox(0.04, 0.05, 1.3, 0.004, teal, W + 0.02, 2.5, zc, 3);
     }
