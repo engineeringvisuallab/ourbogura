@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { TerrainGenerator } from '../terrain';
 import type { AirplaneManager } from './AirplaneManager';
 import { createAirplaneModel, type AirplaneModel } from './AirplaneModel';
-import { JetFlight, type JetControls } from './JetFlight';
+import { AIRLINER, JET, JetFlight, type JetControls } from './JetFlight';
 
 /** What the jet needs from the game (kept small so the class has no dependency on the Engine). */
 export interface PlayerJetDeps {
@@ -27,6 +27,8 @@ export interface PlayerJetDeps {
   toast: (text: string, ms?: number) => void;
   /** Called when the player gets in / out (the camera distance changes). */
   onRide: (riding: boolean) => void;
+  /** 'fighter' (default: the military jet on the sea airport) or 'airliner' (the passenger jet at the old airport's gate 0). */
+  kind?: 'fighter' | 'airliner';
 }
 
 /** Flight data for the instruments and the tests. */
@@ -69,13 +71,16 @@ export class PlayerJet {
   private audio = new JetAudio();
   private promptOn = false;
   private boardedT = 0;
+  /** The passenger jet (heavier, slower, no afterburner). */
+  private readonly big: boolean;
 
   constructor(private d: PlayerJetDeps) {
-    this.fl = new JetFlight((x, z) => this.ground(x, z), (x, z) => this.isWater(x, z));
-    this.model = createAirplaneModel('fighter');
+    this.big = d.kind === 'airliner';
+    this.fl = new JetFlight((x, z) => this.ground(x, z), (x, z) => this.isWater(x, z), this.big ? AIRLINER : JET);
+    this.model = createAirplaneModel(this.big ? 'airliner' : 'fighter');
     d.root.add(this.model.group);
     this.hud = new JetHud(d.container);
-    const ap = d.planes.airport('sea'), s = ap.stands.mil4 ?? ap.stands.mil3;
+    const ap = d.planes.airport(this.big ? 'old' : 'sea'), s = this.big ? ap.stands.gate0 : ap.stands.mil4 ?? ap.stands.mil3;
     this.home = { x: s.x, y: ap.y, z: s.z, heading: s.heading };
     this.resetToHome();
   }
@@ -143,7 +148,7 @@ export class PlayerJet {
     this.audio.start();
     this.d.prompt('');
     this.promptOn = false;
-    this.d.toast('ফাইটার জেটে উঠলেন: Shift থ্রটল বাড়ান, ১৪০ কিমি/ঘণ্টার পর S টেনে উড়ুন', 4200);
+    this.d.toast(this.big ? 'বিমানের ককপিটে বসলেন: Shift থ্রটল বাড়ান, ২৯০ কিমি/ঘণ্টার পর আস্তে S টেনে উড়ুন, তারপর G দিয়ে চাকা তুলুন' : 'ফাইটার জেটে উঠলেন: Shift থ্রটল বাড়ান, ১৪০ কিমি/ঘণ্টার পর S টেনে উড়ুন', 4200);
   }
 
   private tryExit(): void {
@@ -169,7 +174,7 @@ export class PlayerJet {
     if (!this.riding) {
       // the parked jet: a hint when the player stands next to it
       const hint = this.d.canBoard() && this.near();
-      if (hint) { this.d.prompt('F চাপুন: ফাইটার জেটে উঠুন'); this.promptOn = true; } else if (this.promptOn) { this.d.prompt(''); this.promptOn = false; }
+      if (hint) { this.d.prompt(this.big ? 'F চাপুন: বিমান চালান (পাইলট)' : 'F চাপুন: ফাইটার জেটে উঠুন'); this.promptOn = true; } else if (this.promptOn) { this.d.prompt(''); this.promptOn = false; }
       return;
     }
     this.boardedT += dt;
@@ -194,14 +199,14 @@ export class PlayerJet {
   private control(dt: number): void {
     const inp = this.d.input, k = (c: string): boolean => inp.isDown(c);
     const c: JetControls = {
-      throttleUp: k('ShiftLeft') || k('ShiftRight'), throttleDown: k('KeyC'), afterburner: k('Space'), brake: k('KeyB'),
+      throttleUp: k('ShiftLeft') || k('ShiftRight'), throttleDown: k('KeyC'), afterburner: !this.big && k('Space'), brake: k('KeyB'),
       pitch: (k('KeyS') ? 1 : 0) - (k('KeyW') ? 1 : 0), roll: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0), yaw: (k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0),
     };
     const ev = this.fl.step(dt, c);
     if (ev?.type === 'landed') this.d.toast('নিরাপদে নামলেন', 1400);
     else if (ev?.type === 'crash') {
       this.model.group.visible = false;
-      this.d.toast(ev.reason === 'water' ? 'সাগরে পড়ে জেট ধ্বংস' : ev.reason === 'gear' ? 'গিয়ার ছাড়া নামার চেষ্টা: জেট ধ্বংস' : 'শক্ত ল্যান্ডিং: জেট ধ্বংস', 3200);
+      this.d.toast(ev.reason === 'water' ? (this.big ? 'পানিতে পড়ে বিমান ধ্বংস' : 'সাগরে পড়ে জেট ধ্বংস') : ev.reason === 'gear' ? 'গিয়ার ছাড়া নামার চেষ্টা: ধ্বংস' : 'শক্ত ল্যান্ডিং: ধ্বংস', 3200);
     }
   }
 

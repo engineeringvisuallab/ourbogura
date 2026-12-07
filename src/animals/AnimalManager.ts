@@ -63,6 +63,8 @@ interface Animal {
   waterLevel: number;
   /** Dolphin: jump clock. */
   jump: number;
+  /** Bullet damage taken (hunting). */
+  hurt: number;
 }
 
 const NEAR_MIN = 70; // new animals appear in this ring around the player (m)
@@ -317,7 +319,7 @@ export class AnimalManager {
     const a: Animal = {
       sp, def, rig, x, y: this.s.h, gy: this.s.h, z, heading, speed: 0, state: 'wander', timer: this.r(1, 4), tx: x, tz: z, retarget: 0, target: null,
       stamina: 7.5, hunger: this.r(5, 18), phase: this.rnd() * 6, threatX: 0, threatZ: 0, calm: 0, deadT: 0, roll: 0, pitch: 0, neckDown: 0, scale, seed,
-      fit: this.r(0.8, 1.02), hit: false, homeX: x, homeZ: z, group, inWater, waterLevel: this.s.water, jump: this.r(2, 8),
+      fit: this.r(0.8, 1.02), hit: false, hurt: 0, homeX: x, homeZ: z, group, inWater, waterLevel: this.s.water, jump: this.r(2, 8),
     };
     if (inWater) a.y = Math.max(a.gy, a.waterLevel - rig.floatDepth * scale);
     if (sp === 'dolphin') a.y = a.waterLevel - 0.3;
@@ -867,6 +869,7 @@ export class AnimalManager {
       for (const f of POND_FISH) { pick -= f.w; if (pick <= 0) { sp = f; break; } }
       sc.pat = sp.pat; sc.theme = sp.theme; sc.asp = sp.asp;
       sc.alive = true;
+      sc.n = sc.off.length; // (fishing takes fish out of a school; a new school is full again)
       sc.timer = 0;
       return true;
     }
@@ -965,6 +968,95 @@ export class AnimalManager {
   }
 
   /** Where wildlife is easy to find: the middle of the safari park. */
+  // ------------------------------------------------------------------ HUNTING (Roktim 2026-12-07: "posu pakhi sikar kora jabe")
+
+  /**
+   * A bullet ray (WORLD coordinates, unit direction) against the living animals: each body is three spheres along its heading
+   * (chest, belly, rump) plus the head. Returns the nearest hit closer than maxT.
+   */
+  rayHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxT: number): { t: number; id: number; name: string } | null {
+    let best: { t: number; id: number; name: string } | null = null;
+    for (let k = 0; k < this.animals.length; k++) {
+      const a = this.animals[k];
+      if (a.state === 'dead' || !a.rig.group.visible) continue;
+      const L = a.rig.length * a.scale, hy = a.rig.hipY * a.scale;
+      const cy = a.y + (a.inWater ? Math.max(0.2, hy * 0.6) : hy * 0.95 + 0.05);
+      const r = Math.max(0.18, Math.max(a.rig.side * a.scale * 1.15, hy * 0.42));
+      const sh = Math.sin(a.heading), ch = Math.cos(a.heading);
+      // quick reject: the whole animal inside one sphere
+      const R = L * 0.75 + r;
+      const qx = a.x - ox, qy = cy - oy, qz = a.z - oz;
+      const tc = qx * dx + qy * dy + qz * dz;
+      if (tc < -R || tc > maxT + R) continue;
+      if (qx * qx + qy * qy + qz * qz - tc * tc > R * R) continue;
+      for (const f of [0.38, 0, -0.38, 0.62]) {
+        const head = f > 0.5;
+        const sx = a.x + sh * L * f, sz = a.z + ch * L * f, sy = cy + (head ? hy * 0.35 : 0);
+        const rr = head ? r * 0.7 : r;
+        const px = sx - ox, py = sy - oy, pz = sz - oz;
+        const t0 = px * dx + py * dy + pz * dz;
+        const d2 = px * px + py * py + pz * pz - t0 * t0;
+        if (d2 > rr * rr) continue;
+        const t = t0 - Math.sqrt(rr * rr - d2);
+        if (t < 0 || t > maxT) continue;
+        if (!best || t < best.t) best = { t, id: k, name: a.def.bn };
+      }
+    }
+    return best;
+  }
+
+  /** The animal hit by rayHit is shot: big animals take two body shots, small ones one; the rest of its group runs away. Returns true if it died. */
+  shoot(id: number, damage: number, fromX: number, fromZ: number): boolean {
+    const a = this.animals[id];
+    if (!a || a.state === 'dead') return false;
+    a.hurt += damage;
+    const died = a.hurt >= 12 + a.rig.length * a.scale * 22; // a rabbit falls to one shot, a cow / buffalo needs two or three, an elephant many
+    for (const o of this.animals) {
+      if (o.state === 'dead' || this.dist(o, a.x, a.z) > 60) continue;
+      if (o.def.role === 'predator' && o !== a) continue;
+      o.threatX = fromX; o.threatZ = fromZ; o.calm = 0;
+      if (o.def.role !== 'marine') this.setState(o, 'flee');
+    }
+    if (died) {
+      this.setState(a, 'dead');
+      a.deadT = 0;
+      a.speed = 0;
+      a.heading += 1.2;
+      this.kills++;
+    }
+    return died;
+  }
+
+  /** FISHING: a bait at (x, z) draws the nearest school within 45 m towards it. Returns the distance (m) of that school (Infinity = none). */
+  lureAt(x: number, z: number): number {
+    let best: School | null = null, bd = 45;
+    for (const sc of this.schools) {
+      if (!sc.alive || sc.n <= 0) continue;
+      const d = Math.hypot(sc.x - x, sc.z - z);
+      if (d < bd) { bd = d; best = sc; }
+    }
+    if (!best) return Infinity;
+    if (bd > 2.5) { best.heading = Math.atan2(x - best.x, z - best.z); best.turn = 0; best.timer = 1.5; }
+    return bd;
+  }
+
+  /** FISHING: one fish of the school nearest to (x, z) is caught. Returns its species colours and size, or null. */
+  catchFish(x: number, z: number): { theme: [number, number, number]; size: number; pat: number } | null {
+    let best: School | null = null, bd = 14;
+    for (const sc of this.schools) {
+      if (!sc.alive || sc.n <= 0) continue;
+      const d = Math.hypot(sc.x - x, sc.z - z);
+      if (d < bd) { bd = d; best = sc; }
+    }
+    if (!best) return null;
+    best.n--;
+    const o = best.off[best.n];
+    return { theme: best.theme[0], size: best.size * (o ? o.k : 1), pat: best.pat };
+  }
+
+  /** Animals the player has shot. */
+  kills = 0;
+
   get safariPark(): { x: number; z: number } { return { x: SAFARI.x, z: SAFARI.z }; }
 
   /** Quick counts for the debug panel / tests. */

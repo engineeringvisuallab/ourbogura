@@ -39,6 +39,8 @@ interface Kind {
 }
 
 const WHITE: [number, number, number] = [1, 1, 1];
+/** Bangla names for the hunting message. */
+const BIRD_BN: Record<string, string> = { crow: 'কাক', egret: 'বক', swallow: 'আবাবিল', dove: 'ঘুঘু', parrot: 'টিয়া', kite: 'চিল', eagle: 'ঈগল', kingfisher: 'মাছরাঙা', heron: 'সারস', hornbill: 'ধনেশ' };
 
 const KINDS: Record<string, Kind> = {
   crow: { name: 'crow', mode: 'flock', count: [6, 12], alt: [30, 70], speed: [9, 12], size: 1.5, rate: [14, 17], amp: 0.34, glide: 0.35, tints: [WHITE, [1.12, 1.12, 1.15], [0.9, 0.9, 0.9]], spread: 14, bank: 2.4 },
@@ -114,6 +116,10 @@ export class BirdManager {
   private rng: () => number;
   private placed = false;
   readonly total: number;
+  /** HUNTING: last world position of every bird, and for a shot bird its fall (x, y, z, vy, time down; time < 0 = flying). */
+  private pos = new Float32Array(0);
+  private down = new Float32Array(0);
+  kills = 0;
 
   constructor(
     private root: THREE.Object3D,
@@ -164,6 +170,9 @@ export class BirdManager {
       });
     }
     this.total = n;
+    this.pos = new Float32Array(this.total * 3);
+    this.down = new Float32Array(this.total * 5);
+    for (let i = 0; i < this.total; i++) this.down[i * 5 + 4] = -1;
 
     for (const set of this.sets.values()) {
       const geo = createBirdGeometry(set.name);
@@ -266,13 +275,57 @@ export class BirdManager {
         d.position.set(f.x + lx * ch + lz * sh, f.alt + ly, f.z - lx * sh + lz * ch);
         e.set(-pitch, f.heading + Math.sin(time * 0.8 + p) * 0.08, bank + Math.sin(time * 1.1 + p * 2) * 0.08, 'YXZ');
         d.quaternion.setFromEuler(e);
-        const slot = this.slots[f.start + i];
+        const g = f.start + i;
+        const slot = this.slots[g];
+        const dn = this.down;
+        if (dn[g * 5 + 4] >= 0) {
+          // SHOT DOWN: it tumbles to the ground, lies there, and after a while the flock has a bird again
+          dn[g * 5 + 4] += step;
+          const gy = this.terrain.heightAt(dn[g * 5], dn[g * 5 + 2]) + 0.08;
+          if (dn[g * 5 + 1] > gy) {
+            dn[g * 5 + 3] -= 9.8 * step;
+            dn[g * 5 + 1] = Math.max(gy, dn[g * 5 + 1] + dn[g * 5 + 3] * step);
+            e.set(dn[g * 5 + 4] * 5, f.heading + dn[g * 5 + 4] * 3, dn[g * 5 + 4] * 7, 'YXZ');
+          } else e.set(0, f.heading, Math.PI / 2, 'YXZ');
+          d.position.set(dn[g * 5], dn[g * 5 + 1], dn[g * 5 + 2]);
+          d.quaternion.setFromEuler(e);
+          if (dn[g * 5 + 4] > 45) dn[g * 5 + 4] = -1;
+        }
+        this.pos[g * 3] = d.position.x; this.pos[g * 3 + 1] = d.position.y; this.pos[g * 3 + 2] = d.position.z;
         d.scale.setScalar(slot.set.scales[slot.i]);
         d.updateMatrix();
         slot.set.mesh!.setMatrixAt(slot.i, d.matrix);
       }
     }
     for (const set of this.sets.values()) set.mesh!.instanceMatrix.needsUpdate = true;
+  }
+
+  /** HUNTING: a bullet ray (WORLD coordinates, unit direction) against the flying birds (a sphere a little bigger than the body). */
+  rayHit(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxT: number): { t: number; id: number; name: string } | null {
+    let best: { t: number; id: number; name: string } | null = null;
+    for (let g = 0; g < this.total; g++) {
+      if (this.down[g * 5 + 4] >= 0) continue;
+      const slot = this.slots[g];
+      const r = Math.max(0.35, slot.set.scales[slot.i] * 0.3);
+      const px = this.pos[g * 3] - ox, py = this.pos[g * 3 + 1] - oy, pz = this.pos[g * 3 + 2] - oz;
+      const t0 = px * dx + py * dy + pz * dz;
+      if (t0 < 0 || t0 > maxT + r) continue;
+      const d2 = px * px + py * py + pz * pz - t0 * t0;
+      if (d2 > r * r) continue;
+      const t = t0 - Math.sqrt(r * r - d2);
+      if (!best || t < best.t) best = { t, id: g, name: BIRD_BN[slot.set.name] ?? slot.set.name };
+    }
+    return best;
+  }
+
+  /** The bird hit by rayHit falls. */
+  shoot(id: number): void {
+    const dn = this.down;
+    if (dn[id * 5 + 4] >= 0) return;
+    dn[id * 5] = this.pos[id * 3]; dn[id * 5 + 1] = this.pos[id * 3 + 1]; dn[id * 5 + 2] = this.pos[id * 3 + 2];
+    dn[id * 5 + 3] = 1.5;
+    dn[id * 5 + 4] = 0;
+    this.kills++;
   }
 
   /** For tests / debug: world position of bird i. */

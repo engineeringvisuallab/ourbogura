@@ -6,7 +6,7 @@ import { Config } from '../core/Config';
 import type { StationAccess } from '../rail/StationAccess';
 
 /** civilian = normal person, thug = armed civilian who wants to kill the player, police = comes when the player is wanted. */
-export type PersonRole = 'civilian' | 'thug' | 'police';
+export type PersonRole = 'civilian' | 'thug' | 'police' | 'soldier';
 
 /** What a person is doing right now. */
 export type PersonTask =
@@ -18,6 +18,8 @@ export type PersonTask =
   | 'flee' // running away (a vehicle came too close / was thrown out of a car / gunfire)
   | 'attack' // armed: walks towards the player and shoots
   | 'retake' // the owner of a car the player took by force: runs after it, tugs at the door, shoots when the player drives off (harmless), climbs back in when it is empty
+  | 'guard' // ARMY / POLICE: standing at a post, facing `post.heading`
+  | 'patrol' // ARMY / POLICE: walking round the points of `post.route` with short stops
   | 'dead' // lying on the ground
   | 'driving'; // sitting in a vehicle (the vehicle owns the body)
 
@@ -62,6 +64,8 @@ export class Person {
   goalZ = 0;
   // --- guns ---
   role: PersonRole = 'civilian';
+  /** A guard post (heading) or a patrol route (world x, z pairs) for soldiers and police on duty. */
+  post: { heading: number; route: number[]; i: number; wait: number } | null = null;
   health: number = Config.combat.personHealth;
   weapon: WeaponId | null = null;
   /** Seconds until the next shot / until the next line-of-sight check. */

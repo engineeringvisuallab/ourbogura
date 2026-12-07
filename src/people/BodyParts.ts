@@ -136,7 +136,7 @@ export function buildParts(type: BodyType, lod: 0 | 1, outfit: Outfit): Part[] {
     const arm = { sx: P.armX, sz: P.armZ, cx: ax };
 
     // short sleeve (shirt) over the upper arm, bare forearm
-    tube(slice(ARM, 1.215, 1.5, { ...arm, grow: 0.004 }), segL, SLOT.shirt, (_x, y) => armW(side, y));
+    tube(slice(ARM, 1.215, 1.47, { ...arm, grow: 0.004 }), segL, SLOT.shirt, (_x, y) => armW(side, y));
     tube(slice(ARM, 0.89, 1.225, arm), segL, SLOT.skin, (_x, y) => armW(side, y));
     // hand: palm, fingers, thumb on the inner side
     ell([0.03, 0.074, 0.016], [ax, 0.815, 0.003], 10, 9, SLOT.skin, () => solid(hand));
@@ -145,10 +145,13 @@ export function buildParts(type: BodyType, lod: 0 | 1, outfit: Outfit): Part[] {
     // trousers: one tube hip -> ankle (a lungi shows bare calves)
     const legOpts = { sx: P.legX, sz: P.legZ, cx: lx };
     if (outfit === 'lungi') {
-      tube(slice(LEG, 0.09, 0.32, legOpts), segB, SLOT.skin, (_x, y) => legW(side, y));
-      tube(slice(LEG, 0.31, 0.93, legOpts), segB, SLOT.pants, (_x, y) => legW(side, y)); // (hidden under the lungi)
+      tube(slice(LEG, 0.18, 0.32, legOpts), segB, SLOT.skin, (_x, y) => legW(side, y));
+      tube(slice(LEG, 0.31, 0.98, { ...legOpts, sx: P.legX * 0.86, sz: P.legZ * 0.86 }), segB, SLOT.pants, (_x, y) => legW(side, y)); // (hidden under the lungi: thinner, so a stepping thigh never pokes through)
+    } else if (outfit === 'panjabi') {
+      tube(slice(LEG, 0.17, 0.53, legOpts), segB, SLOT.pants, (_x, y) => legW(side, y));
+      tube(slice(LEG, 0.5, 0.98, { ...legOpts, sx: P.legX * 0.86, sz: P.legZ * 0.86 }), segB, SLOT.pants, (_x, y) => legW(side, y)); // (under the panjabi)
     } else {
-      tube(slice(LEG, 0.09, 0.93, legOpts), segB, SLOT.pants, (_x, y) => legW(side, y));
+      tube(slice(LEG, 0.17, 0.98, legOpts), segB, SLOT.pants, (_x, y) => legW(side, y));
     }
     // work boot: toe box + sole + ankle-high shaft
     ell([0.058 * P.legX, 0.05, 0.14], [lx, 0.052, 0.058], 14, 9, SLOT.shoes, () => solid(foot));

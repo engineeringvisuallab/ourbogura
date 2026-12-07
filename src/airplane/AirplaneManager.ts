@@ -140,7 +140,7 @@ export class AirplaneManager {
       this.craft.push(f);
     }
     // airliners that just stand at the gates (nothing flies them)
-    for (const [ap, gate] of [[this.old, 'gate0']] as const) { // (the sea airport's gate0 and gate3 are where the aeroplanes delivered by the factory stand)
+    for (const [ap, gate] of [] as [AirportOps, string][]) { // (2026-12-07: the old airport's gate0 airliner is now the one the PLAYER flies, see PlayerJet kind 'airliner') // (the sea airport's gate0 and gate3 are where the aeroplanes delivered by the factory stand)
 
       const m = createAirplaneModel('airliner');
       const st = ap.stands[gate];

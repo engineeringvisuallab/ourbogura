@@ -222,6 +222,16 @@ export class VehicleManager {
     return v;
   }
 
+  /** A parked, empty vehicle that stays (the army tanks at the camp). */
+  park(spec: VehicleSpec, x: number, z: number, yaw: number): Vehicle {
+    const y = this.d.vehicle.terrain.heightAt(x, z) + 1.4;
+    const v = new Vehicle(this.d.vehicle, spec, this.tmp3.set(x, y, z), yaw);
+    v.persistent = true;
+    this.vehicles.push(v);
+    this.byHandle.set(v.collider.handle, v);
+    return v;
+  }
+
   /** Create a vehicle WITH its driver (no empty vehicles). `body` overrides the paint colour. */
   spawn(spec: VehicleSpec, world: THREE.Vector3, yaw: number, driver: Driver, body?: number): Vehicle {
     const s = body === undefined ? spec : { ...spec, look: { ...spec.look, body } };

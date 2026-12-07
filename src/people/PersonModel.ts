@@ -129,11 +129,49 @@ const mats = new Map<number, THREE.MeshLambertMaterial>();
 const mat = (c: number): THREE.MeshLambertMaterial => {
   let m = mats.get(c);
   if (!m) {
-    m = new THREE.MeshLambertMaterial({ color: c });
+    m = c === CAMO ? camoMaterial() : new THREE.MeshLambertMaterial({ color: c });
     mats.set(c, m);
   }
   return m;
 };
+
+/** ARMY (Roktim 2026-12-07): this "colour" asks for the woodland camouflage cloth (Bangladesh Army combat dress) instead of a plain colour. */
+export const CAMO = 0x01ca40;
+
+/**
+ * Woodland camouflage drawn in the shader from the body's rest-pose position (no texture, no UVs): four colours (leaf green, brown,
+ * near-black, khaki) in big irregular blotches, so each soldier wears the same printed cloth that moves with the body.
+ */
+function camoMaterial(): THREE.MeshLambertMaterial {
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCamo;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCamo = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vCamo;
+float cmH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float cmN(vec3 p) {
+  vec3 i = floor(p); vec3 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(cmH(i), cmH(i + vec3(1,0,0)), f.x), mix(cmH(i + vec3(0,1,0)), cmH(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(cmH(i + vec3(0,0,1)), cmH(i + vec3(1,0,1)), f.x), mix(cmH(i + vec3(0,1,1)), cmH(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 q = vCamo * vec3(9.0, 6.5, 9.0);
+  float a = cmN(q) * 0.65 + cmN(q * 2.3 + 7.0) * 0.35;
+  float b = cmN(q * 1.2 + 31.0) * 0.65 + cmN(q * 2.7 + 3.0) * 0.35;
+  vec3 col = vec3(0.19, 0.23, 0.12);                                   // leaf green (base)
+  col = mix(col, vec3(0.30, 0.24, 0.15), smoothstep(0.52, 0.56, a));   // brown
+  col = mix(col, vec3(0.07, 0.07, 0.055), smoothstep(0.6, 0.64, b));   // black
+  col = mix(col, vec3(0.42, 0.40, 0.27), smoothstep(0.66, 0.7, a) * (1.0 - smoothstep(0.55, 0.6, b))); // khaki
+  diffuseColor.rgb = col;
+}`);
+  };
+  m.customProgramCacheKey = () => 'person-camo';
+  return m;
+}
 
 /**
  * How a seated person sits (radians; see PersonModel.setSeated). `lean` tips the whole upper body forward about the hips,
@@ -544,3 +582,9 @@ export class PersonModel {
     to(this.foreR, fR);
   }
 }
+
+/** ARMY (Roktim 2026-12-07): Bangladesh Army combat dress: woodland camouflage shirt + trousers, black boots, an olive patrol cap. */
+export const ARMY_LOOK: Appearance = {
+  skin: 0xa86f4c, hair: 0x111111, shirt: CAMO, pants: CAMO, shoes: 0x0e0e0e,
+  scale: 1.02, headwear: 'cap', headwearColor: 0x3b4526, vest: false, bodyType: 'average', outfit: 'shirt',
+};

@@ -1472,7 +1472,7 @@ export class TreeAssets {
           float back = pow( clamp( -dot( viewDir, sunDir ), 0.0, 1.0 ), 2.5 );
           float open = smoothstep( 0.62, 1.05, vColor.g );
           float tr = ( clamp( -ndl, 0.0, 1.0 ) * 0.6 + back * 0.55 ) * leafMask * open;
-          outgoingLight += diffuseColor.rgb * vec3( 1.0, 1.12, 0.45 ) * sunCol * tr * 0.55;
+          outgoingLight += diffuseColor.rgb * vec3( 1.0, 1.12, 0.45 ) * sunCol * tr * 0.38;
           // soft sheen (waxy leaf surface), only where the sun really reaches the leaf
           vec3 halfDir = normalize( sunDir + viewDir );
           float spec = pow( clamp( dot( normal, halfDir ), 0.0, 1.0 ), 36.0 );
@@ -1481,6 +1481,8 @@ export class TreeAssets {
           // shade floor: leaves turned away from the sun never go black (scaled by the sun, so night stays dark)
           float dayAmt = clamp( dot( sunCol, vec3( 0.3333 ) ), 0.0, 1.0 );
           outgoingLight = max( outgoingLight, diffuseColor.rgb * vec3( ${floor[0]}, ${floor[1]}, ${floor[2]} ) * dayAmt );
+          // DEEP GREEN (Roktim 2026-12-07: "tree gula aktu color light hoye gese"): Bangladesh trees are a dark, rich green, not lime
+          outgoingLight = mix( outgoingLight, outgoingLight * vec3( 0.54, 0.66, 0.46 ), leafMask );
         }
         #endif
         `;

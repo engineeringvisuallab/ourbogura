@@ -27,6 +27,12 @@ export class HelicopterModel {
   static readonly GROUND_Y = -1.25;
   static readonly HALF_X = 1.0;
 
+  /** Paint scheme: body and stripe colours (the army helicopter is olive drab with a black stripe). */
+  setLivery(body: number, accent: number): void {
+    (this.mats[0] as THREE.MeshLambertMaterial).color.setHex(body);
+    (this.mats[1] as THREE.MeshLambertMaterial).color.setHex(accent);
+  }
+
   constructor() {
     const L = HELI.look;
     const lambert = (c: number, extra: Partial<THREE.MeshLambertMaterialParameters> = {}) => {

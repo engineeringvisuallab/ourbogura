@@ -35,6 +35,10 @@ export interface CombatDeps {
   /** World position of the body of whoever the player controls (the car when driving). */
   controlledWorld: (out: THREE.Vector3) => THREE.Vector3;
   controlledBody?: () => RAPIER.RigidBody | null;
+  /** A short message on the screen. */
+  notify?: (text: string) => void;
+  /** HUNTING: a bullet ray in WORLD coordinates against animals, birds and fish; `kill` applies the damage and says if it died. */
+  hunt?: (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxT: number) => { t: number; name: string; kill: (damage: number) => boolean } | null;
 }
 
 /**
@@ -381,6 +385,20 @@ export class CombatSystem {
       const ph = people.rayHit(this.start.x, this.start.y, this.start.z, d.x, d.y, d.z, blockT);
       const walkT = ph ? ph.t : Infinity;
       const useOcc = !!occ && occ.t <= walkT;
+      const nearT = Math.min(blockT, walkT, occ ? occ.t : Infinity);
+      const o0 = origin.origin;
+      const game = this.d.hunt ? this.d.hunt(this.start.x + o0.x, this.start.y + (o0.y || 0), this.start.z + o0.z, d.x, d.y, d.z, nearT) : null;
+      if (game) {
+        this.end.copy(this.start).addScaledVector(d, game.t);
+        this.effects.tracer(this.muzzle, this.end);
+        this.effects.hitPuff(this.end);
+        anyHit = true;
+        if (game.kill(spec.damage)) {
+          anyKill = true;
+          this.d.notify?.(`🎯 শিকার: ${game.name}`);
+        }
+        continue;
+      }
       const targetT = useOcc ? occ!.t : ph ? ph.t : blockT;
       this.end.copy(this.start).addScaledVector(d, targetT);
       this.effects.tracer(this.muzzle, this.end);

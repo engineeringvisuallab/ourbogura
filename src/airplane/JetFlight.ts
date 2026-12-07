@@ -1,3 +1,4 @@
+import { Config } from '../core/Config';
 // FIGHTER JET FLIGHT MODEL (pure numbers, no three.js, deterministic): a small arcade model: speed from the throttle, the nose decides the flight path, coordinated
 // turns, stall below 56 m/s, wheels roll on the ground, touchdown limits. Used by PlayerJet (and the tests). World x = east, z = SOUTH, heading h: travel direction
 // = (cos h, sin h), h = -PI/2 is north. pitch + = nose up, roll + = right wing down.
@@ -26,7 +27,22 @@ export const JET = {
   maxLandRoll: 0.35,
   maxLandPitch: 0.34,
   maxLandSpeed: 150,
-} as const;
+};
+
+/** Flight numbers of one aircraft type (the fighter = JET). */
+export type JetPerf = { readonly [K in keyof typeof JET]: number };
+
+/**
+ * THE PASSENGER JET the player can fly (Roktim 2026-12-07: "biman chalano jabe"): heavy and slow to react: long take-off run (rotate at about 290 km/h),
+ * gentle pitch and roll, no afterburner, top speed about 900 km/h, and a soft landing below 340 km/h with a small sink rate.
+ */
+export const AIRLINER: JetPerf = {
+  vStall: 62, vRotate: 80, vMax: 250, vFull: 235, vAfter: 0, accel: 4.5, groundAccel: 3.2, decel: 4, brake: 9, g: 9.81,
+  pitchRate: 0.42, rollRate: 0.75, yawRate: 0.32, maxPitch: 0.42, maxSink: 4.5, maxLandRoll: 0.2, maxLandPitch: 0.26, maxLandSpeed: 95,
+};
+
+/** How far from the map centre (m) the jet may fly before it is turned back (the EVCity island; the Bogura district is far bigger). */
+const FLY_LIMIT = Config.bogura.enabled ? 52000 : 5600;
 
 const clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
 
@@ -54,11 +70,11 @@ export class JetFlight {
   readonly st: JetState = newJetState();
 
   /** `ground(x, z)`: ground height (the sea counts as ~0.2 m), `water(x, z)`: true on the sea. */
-  constructor(private ground: (x: number, z: number) => number, private water: (x: number, z: number) => boolean) {}
+  constructor(private ground: (x: number, z: number) => number, private water: (x: number, z: number) => boolean, private J: JetPerf = JET) {}
 
   /** Advance one frame (dt <= 0.05). Returns an event when the wheels touch the ground in the air (a landing or a crash). */
   step(dt: number, c: JetControls): JetEvent {
-    const s = this.st, J = JET;
+    const s = this.st, J = this.J;
     let ev: JetEvent = null;
     // ---- throttle + afterburner
     if (c.throttleUp) s.throttle = Math.min(1, s.throttle + 0.5 * dt);
@@ -110,7 +126,7 @@ export class JetFlight {
       s.y += s.vy * dt;
       // the edge of the map: turn back gently
       const r = Math.hypot(s.x, s.z);
-      if (r > 5600) { const back = Math.atan2(-s.z, -s.x); s.heading += Math.atan2(Math.sin(back - s.heading), Math.cos(back - s.heading)) * Math.min(1, 0.6 * dt); }
+      if (r > FLY_LIMIT) { const back = Math.atan2(-s.z, -s.x); s.heading += Math.atan2(Math.sin(back - s.heading), Math.cos(back - s.heading)) * Math.min(1, 0.6 * dt); }
       // ground contact
       const g2 = this.ground(s.x, s.z);
       if (s.y <= g2 + 0.02) ev = this.touchdown(g2);
@@ -120,7 +136,7 @@ export class JetFlight {
 
   /** The wheels touch the ground: land, or crash. */
   private touchdown(ground: number): JetEvent {
-    const s = this.st, J = JET;
+    const s = this.st, J = this.J;
     const water = this.water(s.x, s.z);
     const ok = !water && s.gear && Math.abs(s.roll) < J.maxLandRoll && s.pitch > -0.12 && s.pitch < J.maxLandPitch && s.vy > -J.maxSink && s.speed < J.maxLandSpeed;
     if (ok) {

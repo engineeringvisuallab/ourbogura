@@ -83,7 +83,13 @@ function solid(b: MeshBuilder, s: ArmySolid): void {
     case 'flagpole': {
       b.frustum(cx, 0, cz, 0.55, 0.55, 0.25, 0.25, h, C.pole);
       b.box(cx, 0, cz, 3.5, 0.5, 3.5, C.concrete);
-      b.box(cx + 2.4, h - 3.4, cz, 4.4, 2.8, 0.08, C.flag);
+      // the national flag of Bangladesh: bottle green with the red disc a little towards the pole (stepped disc in thin slices, both sides)
+      b.box(cx + 2.4, h - 3.4, cz, 4.4, 2.64, 0.08, srgb(0x006a4e));
+      const R = 0.88, ycen = h - 3.4 + 1.32, xcen = cx + 0.2 + 4.4 * 0.45, n = 9;
+      for (let i = 0; i < n; i++) {
+        const y0 = -R + (2 * R * i) / n, yc = y0 + R / n;
+        b.box(xcen, ycen + y0, cz, 2 * Math.sqrt(Math.max(0, R * R - yc * yc)), (2 * R) / n + 0.01, 0.12, srgb(0xf42a41));
+      }
       break;
     }
     case 'sandbag': {

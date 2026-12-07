@@ -8,7 +8,7 @@ import type { RoadGraph, RoadPoint } from '../traffic/RoadGraph';
 import type { VehicleManager } from '../vehicles';
 import type { Vehicle } from '../vehicles/Vehicle';
 import { Config } from '../core/Config';
-import { Person } from './Person';
+import { Person, type PersonRole } from './Person';
 import type { RailNetwork } from '../rail/RailNetwork';
 import { stationAccesses, type StationAccess } from '../rail/StationAccess';
 import { alightSpot } from '../trains/TrainRide';
@@ -20,7 +20,7 @@ import { rayVsPerson } from '../combat/Hit';
 import { weaponSpec, type WeaponId } from '../combat/Weapons';
 import type { CombatHooks } from '../combat/CombatHooks';
 
-const POLICE_LOOK: Appearance = {
+export const POLICE_LOOK: Appearance = {
   skin: 0xb87a56, hair: 0x111111, shirt: 0x2a4a86, pants: 0x14213d, shoes: 0x101010,
   scale: 1.02, headwear: 'cap', headwearColor: 0x14213d, vest: false,
 };
@@ -93,7 +93,7 @@ export class PeopleManager {
   /** People who are alive (bodies on the ground do not count). */
   private get aliveCount(): number {
     let n = 0;
-    for (const p of this.onFoot) if (p.role !== 'police' && !p.dead && !p.worker) n++;
+    for (const p of this.onFoot) if (p.role !== 'police' && p.role !== 'soldier' && !p.dead && !p.worker) n++;
     return n;
   }
 
@@ -327,7 +327,16 @@ export class PeopleManager {
         p.speed = 0;
         p.mode = 'idle';
         p.timer -= dt;
-        if (p.timer <= 0) this.startWander(p);
+        if (p.timer <= 0) {
+          if (p.post) p.task = p.post.route.length >= 4 ? 'patrol' : 'guard'; // on duty: back to the post / round
+          else this.startWander(p);
+        }
+        break;
+      case 'guard':
+        this.guard(p, dt);
+        break;
+      case 'patrol':
+        this.patrol(p, dt);
         break;
       case 'flee':
         p.timer -= dt;
@@ -709,11 +718,74 @@ export class PeopleManager {
   }
 
   /** An armed person (or police while the player is wanted) notices the player and attacks. */
+  // ------------------------------------------------------------------ ARMY / POLICE ON DUTY (2026-12-07)
+
+  /**
+   * A soldier or policeman on duty: `route` empty = a guard at a post facing `heading`; otherwise a patrol round the route points
+   * (world x, z pairs) with a short stop at each. They do not wander off and come back to their duty after a fight.
+   */
+  spawnOnDuty(look: Appearance, role: PersonRole, x: number, z: number, heading: number, route: number[], gun: WeaponId | null): Person {
+    const p = new Person(look);
+    p.role = role;
+    p.heading = heading;
+    p.post = { heading, route, i: 0, wait: Math.random() * 3 };
+    this.tmpV.set(x, this.d.terrain.heightAt(x, z), z);
+    this.adopt(p, this.tmpV, 'idle');
+    p.task = route.length >= 4 ? 'patrol' : 'guard';
+    if (gun) this.giveGun(p, gun);
+    return p;
+  }
+
+  /** People on duty (soldiers / police with a post) still standing. */
+  countOnDuty(role: PersonRole): number {
+    let n = 0;
+    for (const q of this.onFoot) if (q.role === role && q.post && !q.dead) n++;
+    return n;
+  }
+
+  private nearPlayer(p: Person, r: number): boolean {
+    this.combat!.playerWorld(this.tmpA);
+    return Math.hypot(this.tmpA.x - p.world.x, this.tmpA.z - p.world.z) < r;
+  }
+
+  private guard(p: Person, dt: number): void {
+    p.speed = 0;
+    p.mode = 'idle';
+    const post = p.post!;
+    const d = Math.atan2(Math.sin(post.heading - p.heading), Math.cos(post.heading - p.heading));
+    p.heading += d * Math.min(1, dt * 3);
+  }
+
+  private patrol(p: Person, dt: number): void {
+    const post = p.post!;
+    const r = post.route;
+    if (post.wait > 0) {
+      post.wait -= dt;
+      p.speed = 0;
+      p.mode = 'idle';
+      return;
+    }
+    const tx = r[post.i * 2], tz = r[post.i * 2 + 1];
+    const dx = tx - p.world.x, dz = tz - p.world.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 0.8) {
+      post.i = (post.i + 1) % (r.length / 2);
+      post.wait = 2 + Math.random() * 4;
+      return;
+    }
+    const want = Math.atan2(dx, dz);
+    const d = Math.atan2(Math.sin(want - p.heading), Math.cos(want - p.heading));
+    p.heading += d * Math.min(1, dt * 4);
+    p.speed = p.pace;
+    p.mode = 'walk';
+    this.move(p, dt, false);
+  }
+
   private checkAggro(p: Person, dt: number): void {
     const c = this.combat!;
     if (p.dead || p.task === 'flee') return;
-    if (p.role === 'police') {
-      if (c.wanted.stars > 0) this.startAttack(p);
+    if (p.role === 'police' || p.role === 'soldier') {
+      if (c.wanted.stars > 0 && (p.role === 'police' || this.nearPlayer(p, 140))) this.startAttack(p);
       return;
     }
     p.losT -= dt;
@@ -760,7 +832,7 @@ export class PeopleManager {
     const dz = this.tmpA.z - p.world.z;
     const dist = Math.hypot(dx, dz);
     // police give up when nobody is wanted any more; armed civilians lose interest far away
-    if ((p.role === 'police' && c.wanted.stars === 0) || (p.role === 'thug' && dist > C.sightRange * 2.4)) {
+    if (((p.role === 'police' || p.role === 'soldier') && c.wanted.stars === 0) || (p.role === 'thug' && dist > C.sightRange * 2.4) || (p.role === 'soldier' && dist > 220)) {
       p.task = 'idle';
       p.timer = 2;
       p.speed = 0;
@@ -1016,12 +1088,12 @@ export class PeopleManager {
     if (p.health <= 0) {
       this.kill(p);
       if (byPlayer && p.role === 'thug') this.onCriminalKilled?.(p);
-      if (byPlayer && w) w.add(p.role === 'police' ? C.wanted.killPolice : p.role === 'thug' ? 0 : C.wanted.killCivilian);
+      if (byPlayer && w) w.add(p.role === 'police' || p.role === 'soldier' ? C.wanted.killPolice : p.role === 'thug' ? 0 : C.wanted.killCivilian);
       this.alarm(p.world, p);
       return true;
     }
     p.model.hit();
-    if (byPlayer && w) w.add(p.role === 'police' ? C.wanted.shootPolice : p.role === 'thug' ? 0 : C.wanted.woundCivilian);
+    if (byPlayer && w) w.add(p.role === 'police' || p.role === 'soldier' ? C.wanted.shootPolice : p.role === 'thug' ? 0 : C.wanted.woundCivilian);
     // reaction: armed people shoot back, everybody else runs
     if (p.role === 'civilian') this.panic(p);
     else this.startAttack(p);
@@ -1075,7 +1147,7 @@ export class PeopleManager {
     let police = 0;
     for (let i = this.onFoot.length - 1; i >= 0; i--) {
       const p = this.onFoot[i];
-      if (p.role !== 'police' || p.dead) continue;
+      if (p.role !== 'police' || p.dead || p.post) continue; // (police on duty at the thana stay)
       police++;
       if (c.wanted.stars === 0) {
         p.idleT += dt;
