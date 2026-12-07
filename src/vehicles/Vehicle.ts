@@ -175,7 +175,12 @@ const ROLL_RES = 0.012;
 /** Motorbike: the most sideways acceleration the rider asks of the tyres (in g). tan(lean) = a / g, so 0.7 g = 35 degrees of lean. */
 const BIKE_MAX_LAT_G = 0.7;
 /** Motorbike: the bike goes down when it leans further than this (rad, ~58 deg) or stands on its tail / nose. */
-const BIKE_FALL_LEAN = 1.02;
+const BIKE_FALL_LEAN = 1.2;
+/** Motorbike (2026-12-07, Roktim: "chalale pore jai"): the most the motor may push (in g of bike + rider). More lifts the front wheel and the
+ *  bike flipped over backwards at launch (a wheelie the rider could not hold). 0.95 g = 0-100 km/h in about 3 s. */
+const BIKE_MAX_DRIVE_G = 0.95;
+/** Motorbike: a crash with less velocity change than this (m/s) does not throw the rider off (a kerb, a bump, a light touch). */
+const BIKE_FALL_DV = 8.5;
 /** Tyre grip multiplier per surface under the wheel (STAGE 6): natural ground (baseline), gravel shoulder, asphalt. */
 const SURFACE_GRIP = [1.0, 1.0, 1.15] as const;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -270,6 +275,8 @@ export class Vehicle implements OrbitTarget {
   /** Motorbike: lean angle of the last step (rad), used to share the tyre grip between braking and cornering. */
   private bikeRoll = 0;
   private bikeTrim = 0;
+  /** how long the bike has been leaning past BIKE_FALL_LEAN (s): only a lean that lasts throws the rider */
+  private bikeOverLean = 0;
   private inertia = { x: 1, y: 1, z: 1 };
   private tmpV2 = new THREE.Vector3();
   /** Normal cars in water: how much water has got into the cabin (0 dry .. 1 flooded) and whether the engine has drowned. */
@@ -749,7 +756,7 @@ export class Vehicle implements OrbitTarget {
       }
     }
     if (pt.gear < 0 && v < -7) thrTarget = 0; // reverse speed limit (~25 km/h)
-    if (v > (ROAD_TOP_KMH / 3.6) * 0.985) thrTarget = 0; // ground speed limit: 250 km/h for every vehicle (Roktim)
+    if (v > ((s.topKmh ?? ROAD_TOP_KMH) / 3.6) * 0.985) thrTarget = 0; // ground speed limit: 250 km/h for every vehicle (Roktim), the Volt R bike 300 km/h (spec.topKmh)
     if (this.carStalled) thrTarget = 0; // engine drowned in water
     this.throttle += (thrTarget - this.throttle) * Math.min(1, 10 * dt);
     this.brake += (brkTarget - this.brake) * Math.min(1, 14 * dt);
@@ -796,6 +803,13 @@ export class Vehicle implements OrbitTarget {
       const lost = this.lostWheel[i];
       this.controller.setWheelFrictionSlip(i, s.frictionSlip * SURFACE_GRIP[this.wheelSurface[i]] * (lost ? 0.15 : 1));
       let force = braking || lost || outOfEnergy ? 0 : pt.wheelForce * w.drive * health;
+      if (s.balance) {
+        // anti-wheelie traction control: never more push than the front wheel can stay down with, and less while it is in the air
+        const cap = BIKE_MAX_DRIVE_G * (s.mass + 80) * -PhysicsConfig.gravity;
+        force = clamp(force, -cap, cap);
+        const frontUp = this.defs.some((q, k) => q.z > 0 && !this.controller.wheelIsInContact(k)) && this.wheelsOnGround > 0;
+        if (frontUp) force *= 0.3;
+      }
       // a tracked vehicle turns by driving its two sides at different speeds (left turn: left side slower, right side faster)
       if (skid && !braking) force -= (skidSteer * w.side * skid.turnForce) / nSide;
       this.controller.setWheelEngineForce(i, force);
@@ -1533,7 +1547,8 @@ export class Vehicle implements OrbitTarget {
     this.bikeRoll = roll;
     const wanted = clamp(-Math.atan((0.5 * aReal + 0.5 * aAsk) / g), -0.75, 0.75);
     // falls: too far over, or on its tail / nose (a wheelie that went too far, an endo)
-    if (Math.abs(roll) > BIKE_FALL_LEAN || Math.abs(this.fwd.y) > 0.9) {
+    this.bikeOverLean = Math.abs(roll) > BIKE_FALL_LEAN ? this.bikeOverLean + 1 / 60 : 0;
+    if (this.bikeOverLean > 0.3 || Math.abs(this.fwd.y) > 0.9) {
       this.fall(Math.abs(v));
       return;
     }
@@ -1542,6 +1557,25 @@ export class Vehicle implements OrbitTarget {
     const wDes = clamp(BIKE_KV * (wanted - roll), -BIKE_MAX_ROLL_RATE, BIKE_MAX_ROLL_RATE);
     const dw = (wDes - wRoll) * 0.85;
     this.body.setAngvel({ x: av.x + this.fwd.x * dw, y: av.y + this.fwd.y * dw, z: av.z + this.fwd.z * dw }, true);
+    // SMOOTH AT SPEED (2026-12-07, Roktim: "chalbe smooth"): a single-track raycast vehicle jitters in yaw at high speed (the two tyres
+    // fight each other; on a real bike the trail of the fork damps this). The rider asks for a curve (bikeKappa): with both wheels down the
+    // yaw rate is pulled towards kappa x v, so the bike runs on the line it is steered and does not wobble at 200-300 km/h.
+    if (this.wheelsOnGround >= 2 && Math.abs(v) > 6) {
+      const av3 = this.body.angvel();
+      const yawWant = this.bikeKappa * v;
+      const k = Math.min(0.6, 0.15 + Math.abs(v) / 120);
+      this.body.setAngvel({ x: av3.x, y: av3.y + (yawWant - av3.y) * k, z: av3.z }, true);
+    }
+    // the rider also holds the pitch: a sudden nose-up / nose-down (wheelie, stoppie, landing a jump) is damped like a rider shifting
+    // his weight, so the bike does not flip over its tail or its nose. The slow pitch of a hill is not touched (|rate| < 0.8 rad/s).
+    const rx = this.tmp.x, ry = this.tmp.y, rz = this.tmp.z; // chassis +X (lateral axis) in world
+    const av2 = this.body.angvel();
+    const wPitch = av2.x * rx + av2.y * ry + av2.z * rz;
+    const excess = Math.sign(wPitch) * Math.max(0, Math.abs(wPitch) - 0.8);
+    if (excess !== 0) {
+      const dp = -excess * 0.35;
+      this.body.setAngvel({ x: av2.x + rx * dp, y: av2.y + ry * dp, z: av2.z + rz * dp }, true);
+    }
   }
 
   /**
@@ -1569,13 +1603,13 @@ export class Vehicle implements OrbitTarget {
   private fall(speed: number): void {
     if (this.fallen) return;
     this.fallen = true;
-    this.events.push({ type: 'fall', lethal: speed > 13 });
+    this.events.push({ type: 'fall', lethal: speed > 25 });
   }
 
   // ------------------------------------------------------------------ damage
   /** A whole crash is over: the net velocity change was `dv` m/s. */
   private impact(dv: number): void {
-    if (this.spec.balance && !this.fallen && dv > 3.6) this.fall(Math.abs(this.speed) + dv);
+    if (this.spec.balance && !this.fallen && dv > BIKE_FALL_DV) this.fall(Math.abs(this.speed) + dv);
     // an open vehicle (rickshaw) tips over in a real crash: driver and passengers are thrown out onto the road
     const eject = this.spec.crashEject;
     if (eject !== undefined && !this.fallen && dv > eject) this.fall(Math.max(Math.abs(this.speed), this.crashSpeed) * 0.6 + dv);

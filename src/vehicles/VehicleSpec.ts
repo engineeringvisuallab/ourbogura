@@ -105,6 +105,8 @@ export interface VehicleSpec {
   crashDv?: number;
   /** Open vehicle: a crash with at least this delta-v (m/s) throws everybody off (the rickshaw tips over, driver + passengers fall out). */
   crashEject?: number;
+  /** Own ground speed limit (km/h) instead of the 250 km/h one for every vehicle (the Volt R bike: 300). */
+  topKmh?: number;
   /** Orbit camera: start distance, min, max. */
   camera?: { dist: number; min: number; max: number };
   /** Windscreen / cabin line: chassis-local y above which the people inside are visible to bullets (enclosed vehicles). */
@@ -309,7 +311,7 @@ export const RICKSHAW: VehicleSpec = finish({
   reckless: 0.7,
   recklessSpeed: 14,
   crashDv: 4,
-  crashEject: 6,
+  crashEject: 10, // 2026-12-07: "sohoje kono vehicle theke pore jabe na" - only a real crash throws the riders off (was 6)
   camera: { dist: 7, min: 3, max: 18 },
 }, 0.25, 0.98, [0.66]);
 
@@ -524,8 +526,8 @@ export const HYPERCAR: VehicleSpec = finish({
 }, 0.13, 0.43, [0.43], undefined, 0.8);
 
 /**
- * Our Bogura Volt R: high-speed electric superbike for the player (not in AI traffic). Two wheels with the roll controller (like a bike),
- * long wheelbase for stability, strong motor with a 3-speed e-gearbox: about 225 km/h, 0-100 km/h in roughly 3.5 s.
+ * Our Bogura Volt R: high-speed electric superbike (AI riders use it in town traffic too). Two wheels with the roll controller (like a bike),
+ * long wheelbase for stability, strong motor with a 6-speed e-gearbox: about 300 km/h, 0-100 km/h in roughly 3 s.
  */
 export const EVBIKE: VehicleSpec = finish({
   id: 'evbike',
@@ -539,8 +541,8 @@ export const EVBIKE: VehicleSpec = finish({
   wheelbaseHalf: 0.72,
   connY: -0.02,
   susp: { rest: 0.28, travel: 0.18, stiffness: 49, compression: 3.0, relaxation: 3.6 },
-  frictionSlip: 11,
-  sideFriction: 1.05,
+  frictionSlip: 15,
+  sideFriction: 1.3,
   drive: 'rwd',
   frontShare: 0,
   wheels: [
@@ -551,19 +553,23 @@ export const EVBIKE: VehicleSpec = finish({
     idleRpm: 600,
     redlineRpm: 16000,
     launchRpm: 2500,
-    // electric motor: full torque from standstill, tapering at high rpm
-    torque: [[600, 110], [5000, 110], [9000, 100], [13000, 72], [16000, 48]],
-    engineBraking: 28, // regenerative braking
+    // 2026-12-07 (Roktim: "300 speed e cholte parbe"): 6 speeds, the limiter (16000 rpm in 6th) is at ~305 km/h and the motor still pulls
+    // there (drag at 300 km/h ~1.3 kN, the motor gives ~1.6 kN), so 300 is really reached. Launch is held at 0.95 g by the anti-wheelie control.
+    torque: [[600, 130], [6000, 135], [10000, 125], [13000, 105], [16000, 85]],
+    engineBraking: 40, // regenerative braking
   },
-  gears: [1.9, 1.3, 1.0],
-  reverse: 2.0,
-  finalDrive: 8.9,
+  gears: [2.6, 1.95, 1.55, 1.3, 1.12, 1.0],
+  reverse: 2.6,
+  finalDrive: 6.53,
   efficiency: 0.93,
-  brakeMax: brakeFor(240, 2, 9),
+  brakeMax: brakeFor(240, 2, 12),
   maxSteer: 0.45,
   cd: 0.6,
   frontalArea: 0.5,
-  use: USE.none(),
+  // AI BIKES (2026-12-07, Roktim: "ai bike and ai people bike chalasse"): bikes ride in town traffic (not on the freeway), at a
+  // sensible ~70 km/h; the player can still take one to 300 km/h
+  use: USE.bike(0.22),
+  cruiseMax: 20,
   look: { kind: 'evbike', body: 0xe6eaed, accent: 0x15181b },
   seat: { x: 0, y: 0, z: -0.2, scale: 0.9 },
   seats: [{ x: 0, y: 0, z: -0.74, scale: 0.86 }],
@@ -572,6 +578,7 @@ export const EVBIKE: VehicleSpec = finish({
   bulletsToKill: 10,
   fragile: 1.7,
   balance: true,
+  topKmh: 300,
   camera: { dist: 6.5, min: 3, max: 18 },
 }, 0.2, 0.82, [0.82]);
 
@@ -908,7 +915,7 @@ export const SPEED_BOOST: Record<VehicleId, number> = {
   jeep: 2,
   hypercar: 2,
   evhypar: 2,
-  evbike: 2,
+  evbike: 1, // tuned directly for 300 km/h (VOLT R spec), no extra boost
   rickshaw: 3, // 3 x the old 50 km/h = 150 km/h (set 1 for the old pedal speed)
   auto: 2,
   bus: 2,

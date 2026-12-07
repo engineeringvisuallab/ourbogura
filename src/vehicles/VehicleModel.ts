@@ -1533,41 +1533,54 @@ export class VehicleModel {
     this.tube(P(-0.18, 0.34, -0.22), P(-0.18, 0.34, -0.06), 0.01, chrome, 0); // gear shifter
     this.tube(P(0.22, 0.32, -0.3), P(0.22, 0.32, -0.5), 0.01, chrome, 0); // rear brake pedal
     this.tube(P(-0.14, 0.4, -0.32), P(-0.28, 0.07, -0.22), 0.011, black, 0); // side stand
-    // ---- tank cover, side fairings, tail (pearl white) ----
-    this.loft(
-      [
-        { z: -0.1, w: 0.1, hb: 0.66, ht: 0.88, r: 0.05 },
-        { z: 0.1, w: 0.16, hb: 0.62, ht: 0.95, r: 0.07 },
-        { z: 0.38, w: 0.17, hb: 0.62, ht: 0.96, r: 0.07 },
-        { z: 0.6, w: 0.12, hb: 0.66, ht: 0.9, r: 0.05 },
-      ],
-      body,
-      2,
-    );
-    this.loft(
-      [
-        { z: -0.25, w: 0.14, hb: 0.3, ht: 0.7, r: 0.05 },
-        { z: 0.1, w: 0.2, hb: 0.27, ht: 0.8, r: 0.07 },
-        { z: 0.45, w: 0.18, hb: 0.34, ht: 0.84, r: 0.07 },
-        { z: 0.52, w: 0.12, hb: 0.62, ht: 0.82, r: 0.05 },
-      ],
-      body,
-      2,
-    );
-    this.loft(
-      [
-        { z: -1.0, w: 0.05, hb: 0.7, ht: 0.8, r: 0.025 },
-        { z: -0.65, w: 0.1, hb: 0.68, ht: 0.84, r: 0.04 },
-        { z: -0.3, w: 0.13, hb: 0.66, ht: 0.84, r: 0.05 },
-      ],
-      body,
-      3,
-    );
-    this.boxG(0.2, 0.06, 0.5, carbon, 0, 0.84, -0.25, 4); // seat
+    // ---- NEW BODYWORK (2026-12-07, Roktim: "sundor design kore motor cycle"): a sculpted superbike: smooth tank with knee cut-outs, full
+    // side fairing that wraps the engine and ends in a belly pan, a sharp up-swept tail with a pillion cowl, two-tone paint, carbon trim ----
+    const stripe = this.carPaint(0x0f6f63); // deep teal second colour
+    this.loft(smoothSections([
+      { z: -0.16, w: 0.1, hb: 0.7, ht: 0.86, r: 0.05 },
+      { z: -0.02, w: 0.15, hb: 0.66, ht: 0.95, r: 0.07 },
+      { z: 0.18, w: 0.175, hb: 0.64, ht: 1.0, r: 0.08 },
+      { z: 0.4, w: 0.15, hb: 0.66, ht: 0.97, r: 0.07 },
+      { z: 0.52, w: 0.1, hb: 0.72, ht: 0.92, r: 0.05 },
+    ], 14), body, 2); // fuel tank
+    this.loft(smoothSections([
+      { z: -0.26, w: 0.1, hb: 0.5, ht: 0.66, r: 0.04 },
+      { z: -0.06, w: 0.17, hb: 0.34, ht: 0.74, r: 0.07 },
+      { z: 0.2, w: 0.2, hb: 0.3, ht: 0.8, r: 0.08 },
+      { z: 0.42, w: 0.19, hb: 0.4, ht: 0.86, r: 0.07 },
+      { z: 0.56, w: 0.17, hb: 0.6, ht: 0.9, r: 0.06 },
+    ], 16), body, 2); // side fairing around the engine
+    this.loft(smoothSections([
+      { z: -0.22, w: 0.12, hb: 0.15, ht: 0.3, r: 0.05 },
+      { z: 0.05, w: 0.17, hb: 0.13, ht: 0.3, r: 0.07 },
+      { z: 0.36, w: 0.15, hb: 0.2, ht: 0.34, r: 0.06 },
+    ], 10), carbon, 2); // belly pan
+    this.loft(smoothSections([
+      { z: -1.04, w: 0.035, hb: 0.86, ht: 0.92, r: 0.017 },
+      { z: -0.86, w: 0.085, hb: 0.79, ht: 0.93, r: 0.04 },
+      { z: -0.6, w: 0.12, hb: 0.72, ht: 0.9, r: 0.05 },
+      { z: -0.34, w: 0.14, hb: 0.66, ht: 0.84, r: 0.06 },
+      { z: -0.18, w: 0.13, hb: 0.66, ht: 0.8, r: 0.05 },
+    ], 14), body, 3); // up-swept tail
+    for (const sx of [1, -1]) {
+      this.loft(smoothSections([
+        { z: -0.98, w: 0.01, hb: 0.84, ht: 0.87, r: 0.004, cx: sx * 0.05 },
+        { z: -0.7, w: 0.012, hb: 0.77, ht: 0.81, r: 0.005, cx: sx * 0.11 },
+        { z: -0.4, w: 0.012, hb: 0.7, ht: 0.74, r: 0.005, cx: sx * 0.137 },
+      ], 8), stripe, 3); // teal flash along the tail
+      this.loft([
+        { z: -0.05, w: 0.012, hb: 0.36, ht: 0.42, r: 0.005, cx: sx * 0.19 },
+        { z: 0.25, w: 0.012, hb: 0.3, ht: 0.38, r: 0.005, cx: sx * 0.216 },
+        { z: 0.42, w: 0.012, hb: 0.38, ht: 0.46, r: 0.005, cx: sx * 0.2 },
+      ], stripe, 2); // teal flash along the lower fairing
+      this.rbox(0.012, 0.1, 0.16, 0.01, carbon, sx * 0.214, 0.6, 0.28, 2); // side vent
+    }
+    this.rbox(0.25, 0.075, 0.46, 0.03, carbon, 0, 0.86, -0.3, 4); // rider's seat (rounded, stitched black)
+    this.rbox(0.16, 0.06, 0.24, 0.025, carbon, 0, 0.93, -0.74, 4); // pillion seat
+    this.rbox(0.2, 0.012, 0.05, 0.005, chrome, 0, 0.9, -0.1, 4); // tank-seat trim
     this.boxG(0.18, 0.025, 0.02, tail, 0, 0.78, -1.01, 3); // tail light bar
     for (const sx of [1, -1]) {
-      this.boxG(0.012, 0.025, 0.5, teal, sx * 0.203, 0.45, 0.12, 2); // teal side stripe
-      this.logo('wordmark', false, 0.34, 0.085, sx * 0.205, this.gy + 0.58, 0.12, sx * (Math.PI / 2), 2); // on the fairing
+      this.logo('wordmark', false, 0.3, 0.075, sx * 0.205, this.gy + 0.66, 0.05, sx * (Math.PI / 2), 2); // on the fairing
     }
     // ---- fork, clip-on bars, nose fairing, screen, LED lamps, winglets, mirrors (all turn with the front wheel) ----
     this.frontFork = (g: THREE.Group) => {
@@ -1579,17 +1592,28 @@ export class VehicleModel {
         this.mesh(new THREE.BoxGeometry(0.24, 0.03, 0.03), carbon, sx * 0.18, y(0.82), -0.12, g); // clip-on bar
         this.mesh(new THREE.BoxGeometry(0.012, 0.06, 0.012), carbon, sx * 0.22, y(0.93), -0.1, g); // mirror stem
         this.mesh(new THREE.BoxGeometry(0.07, 0.04, 0.03), carbon, sx * 0.23, y(0.96), -0.1, g); // mirror
-        const wing = this.mesh(new THREE.BoxGeometry(0.12, 0.012, 0.09), carbon, sx * 0.2, y(0.78), 0.22, g); // aero winglet
-        wing.rotation.z = sx * 0.1;
-        this.mesh(new THREE.BoxGeometry(0.1, 0.04, 0.05), lamp, sx * 0.1, y(0.855), 0.465, g); // LED headlamp
+        const wing = this.mesh(new THREE.BoxGeometry(0.1, 0.01, 0.12), carbon, sx * 0.17, y(0.8), 0.14, g); // aero winglet
+        wing.rotation.z = sx * 0.12;
+        const hl = this.mesh(new THREE.BoxGeometry(0.075, 0.022, 0.06), lamp, sx * 0.06, y(0.89), 0.35, g); // slim LED headlamp (angry eye)
+        hl.rotation.z = sx * 0.22;
+        const drl = this.mesh(new THREE.BoxGeometry(0.06, 0.008, 0.03), teal, sx * 0.07, y(0.865), 0.355, g); // teal DRL under it
+        drl.rotation.z = sx * 0.35;
       }
       this.mesh(new THREE.BoxGeometry(0.13, 0.03, 0.42), carbon, 0, y(0.7), 0.02, g); // front mudguard
-      this.mesh(new THREE.BoxGeometry(0.3, 0.28, 0.4), body, 0, y(0.86), 0.1, g); // fairing
-      const nose = this.mesh(new THREE.BoxGeometry(0.22, 0.16, 0.26), body, 0, y(0.8), 0.32, g);
-      nose.rotation.x = -0.25;
-      const screen = this.mesh(new THREE.BoxGeometry(0.22, 0.24, 0.02), glass, 0, y(1.08), -0.02, g);
-      screen.rotation.x = -0.55;
-      this.mesh(new THREE.BoxGeometry(0.24, 0.012, 0.02), teal, 0, y(0.79), 0.465, g); // teal DRL line
+      // smooth front fairing: wide at the tank, a sharp beak over the wheel; a tall tinted screen on top; a ram-air intake in the nose
+      this.loft(smoothSections([
+        { z: -0.2, w: 0.2, hb: 0.6, ht: 1.0, r: 0.08 },
+        { z: -0.02, w: 0.2, hb: 0.64, ht: 1.0, r: 0.08 },
+        { z: 0.16, w: 0.17, hb: 0.7, ht: 0.97, r: 0.07 },
+        { z: 0.3, w: 0.12, hb: 0.76, ht: 0.93, r: 0.05 },
+        { z: 0.4, w: 0.05, hb: 0.82, ht: 0.89, r: 0.022 },
+      ], 14), body, 0, g, -wr);
+      this.loft(smoothSections([
+        { z: -0.16, w: 0.15, hb: 0.98, ht: 1.15, r: 0.06 },
+        { z: -0.02, w: 0.145, hb: 0.97, ht: 1.08, r: 0.05 },
+        { z: 0.12, w: 0.12, hb: 0.95, ht: 0.99, r: 0.015 },
+      ], 8), glass, 0, g, -wr); // wind screen
+      this.mesh(new THREE.BoxGeometry(0.05, 0.035, 0.03), black, 0, y(0.84), 0.39, g); // ram-air intake
       this.mesh(new THREE.BoxGeometry(0.1, 0.03, 0.006), dial, 0, y(0.97), -0.02, g).rotation.x = -0.5; // display frame
       this.addMini(g, 0.095, 0.05, 220, 150, 0, y(0.975), -0.034, -0.5); // live speedometer / power display
       this.logo('mark', false, 0.08, 0.08, 0, y(0.86), 0.458, 0, 0, g); // Our Bogura mark on the nose
