@@ -173,7 +173,7 @@ const BLAST_TOUGHNESS = 0.65;
 const RHO = 1.2;
 const ROLL_RES = 0.012;
 /** Motorbike: the most sideways acceleration the rider asks of the tyres (in g). tan(lean) = a / g, so 0.7 g = 35 degrees of lean. */
-const BIKE_MAX_LAT_G = 0.7;
+const BIKE_MAX_LAT_G = 0.62;
 /** Motorbike: the bike goes down when it leans further than this (rad, ~58 deg) or stands on its tail / nose. */
 const BIKE_FALL_LEAN = 1.2;
 /** Motorbike (2026-12-07, Roktim: "chalale pore jai"): the most the motor may push (in g of bike + rider). More lifts the front wheel and the
@@ -181,6 +181,9 @@ const BIKE_FALL_LEAN = 1.2;
 const BIKE_MAX_DRIVE_G = 0.95;
 /** Motorbike: a crash with less velocity change than this (m/s) does not throw the rider off (a kerb, a bump, a light touch). */
 const BIKE_FALL_DV = 8.5;
+/** Motorbike: only a crash harder than this (m/s of velocity change, ~60 km/h into a wall) throws the rider off. A smaller crash, too much
+ *  lean or a wheelie / stoppie just makes the bike wobble: the rider catches it (saveBike) and rides on (Roktim: "sohoje pore jabe na"). */
+const BIKE_THROW_DV = 16;
 /** Tyre grip multiplier per surface under the wheel (STAGE 6): natural ground (baseline), gravel shoulder, asphalt. */
 const SURFACE_GRIP = [1.0, 1.0, 1.15] as const;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -661,6 +664,7 @@ export class Vehicle implements OrbitTarget {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     if (this.state !== 'wrecked') this.fallen = false;
+    if (this.spec.balance) this.body.setAngularDamping(0.5);
   }
 
   /** Called every fixed step BEFORE the physics world steps. */
@@ -1545,11 +1549,11 @@ export class Vehicle implements OrbitTarget {
     const aReal = av.y * v;
     const aAsk = v > 0 ? this.bikeKappa * v * v : aReal;
     this.bikeRoll = roll;
-    const wanted = clamp(-Math.atan((0.5 * aReal + 0.5 * aAsk) / g), -0.75, 0.75);
+    const wanted = clamp(-Math.atan((0.5 * aReal + 0.5 * aAsk) / g), -0.62, 0.62);
     // falls: too far over, or on its tail / nose (a wheelie that went too far, an endo)
     this.bikeOverLean = Math.abs(roll) > BIKE_FALL_LEAN ? this.bikeOverLean + 1 / 60 : 0;
-    if (this.bikeOverLean > 0.3 || Math.abs(this.fwd.y) > 0.9) {
-      this.fall(Math.abs(v));
+    if (this.bikeOverLean > 0.3 || Math.abs(this.fwd.y) > 0.75) {
+      this.saveBike(); // the rider catches it: no fall, no spin
       return;
     }
     // The rider works like a velocity servo on the roll rate (a torque spring would have to fight the m h^2 inertia of the whole
@@ -1599,17 +1603,43 @@ export class Vehicle implements OrbitTarget {
     return clamp(Math.atan(this.bikeKappa * L) + this.bikeTrim, -s.maxSteer, s.maxSteer);
   }
 
-  /** The bike goes down (crash or too much lean): the rider is thrown off by VehicleManager. */
+  /**
+   * The rider catches the bike: it is put upright again where it is (same heading), it loses some speed, and every spin is stopped.
+   * Used for too much lean, a wheelie / stoppie and knocks that are not a real crash, so the bike never lies on the road spinning.
+   */
+  private saveBike(): void {
+    if (this.fallen || this.state === 'wrecked') return;
+    this.forwardVector(this.fwd);
+    const yaw = Math.atan2(this.fwd.x, this.fwd.z);
+    const q = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
+    const t = this.body.translation();
+    this.body.setRotation({ x: q.x, y: q.y, z: q.z, w: q.w }, true);
+    this.body.setTranslation({ x: t.x, y: t.y + 0.12, z: t.z }, true);
+    const lv = this.body.linvel();
+    this.body.setLinvel({ x: lv.x * 0.7, y: Math.max(0, lv.y), z: lv.z * 0.7 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.bikeOverLean = 0;
+    this.bikeKappa = 0;
+    this.bikeTrim = 0;
+    this.forwardVector(this.fwd);
+  }
+
+  /** The bike goes down (a real crash): the rider is thrown off by VehicleManager. */
   private fall(speed: number): void {
     if (this.fallen) return;
     this.fallen = true;
+    // a fallen bike slides and stops: it does not spin like a top (Roktim: "ghure jasse")
+    if (this.spec.balance) this.body.setAngularDamping(5);
     this.events.push({ type: 'fall', lethal: speed > 25 });
   }
 
   // ------------------------------------------------------------------ damage
   /** A whole crash is over: the net velocity change was `dv` m/s. */
   private impact(dv: number): void {
-    if (this.spec.balance && !this.fallen && dv > BIKE_FALL_DV) this.fall(Math.abs(this.speed) + dv);
+    if (this.spec.balance && !this.fallen && dv > BIKE_FALL_DV) {
+      if (dv > BIKE_THROW_DV) this.fall(Math.abs(this.speed) + dv); // a real crash: the rider is thrown off
+      else this.saveBike(); // a knock: the bike wobbles, the rider stays on and rides on
+    }
     // an open vehicle (rickshaw) tips over in a real crash: driver and passengers are thrown out onto the road
     const eject = this.spec.crashEject;
     if (eject !== undefined && !this.fallen && dv > eject) this.fall(Math.max(Math.abs(this.speed), this.crashSpeed) * 0.6 + dv);
