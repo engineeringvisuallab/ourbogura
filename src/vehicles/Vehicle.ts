@@ -778,9 +778,9 @@ export class Vehicle implements OrbitTarget {
     if (s.balance) {
       target = this.bikeSteer(clamp(inp.steer, -1, 1), v, dt);
     } else if (!skid) {
-      const gripCap = ((s.balance ? 0.75 : 1.9) * -PhysicsConfig.gravity * 2 * s.wheelbaseHalf) / (av * av + 1);
+      const gripCap = ((s.balance ? 0.75 : 2.3) * -PhysicsConfig.gravity * 2 * s.wheelbaseHalf) / (av * av + 1);
       // two-wheelers (balance) keep the old, careful values: a quick steering change makes the bike fall over
-      const maxAngle = Math.max(s.balance ? 0.03 : 0.05, Math.min(s.maxSteer / (1 + Math.pow(av / (s.balance ? 16 : 24), 2)), gripCap));
+      const maxAngle = Math.max(s.balance ? 0.03 : 0.05, Math.min(s.maxSteer / (1 + Math.pow(av / (s.balance ? 16 : 34), 2)), gripCap)); // cars keep more lock at speed (was v/24): a quick, sharp turn
       target = clamp(inp.steer, -1, 1) * maxAngle;
       lock = maxAngle;
     }
@@ -790,7 +790,7 @@ export class Vehicle implements OrbitTarget {
     const winding = Math.abs(target) > Math.abs(this.steerAngle) && Math.sign(target) === Math.sign(this.steerAngle || target);
     const rate = s.balance
       ? (Math.abs(target) > Math.abs(this.steerAngle) ? 3.2 : 5.0)
-      : Math.max(0.25, lock / (winding ? 0.3 : 0.18));
+      : Math.max(0.6, lock / (winding ? 0.12 : 0.08)); // (2026-12-07 later: 0.3 s felt too slow - Roktim: "taratari gari ghurano jai na")
     this.steerAngle += clamp(target - this.steerAngle, -rate * dt, rate * dt);
 
     // ---- apply to wheels ----
