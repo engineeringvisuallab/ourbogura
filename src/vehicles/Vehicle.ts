@@ -499,6 +499,10 @@ export class Vehicle implements OrbitTarget {
 
   private doorOpen = 0;
   private doorGoal = 0;
+  /** the other (+X, passenger) door */
+  private door2Open = 0;
+  private door2Goal = 0;
+  private door2Hold = 0;
   private doorHold = 0;
 
   /** Show or hide the seated player (hidden in the driver's-eye view: the camera sits inside his head). */
@@ -1699,10 +1703,21 @@ export class Vehicle implements OrbitTarget {
   }
 
   /** Open the driver's door and shut it again after `hold` seconds (getting in / out). No door = nothing happens. */
-  openDoor(hold: number): void {
+  openDoor(hold: number, side = -1): void {
+    if (side > 0) {
+      if (!this.model.passengerDoor) return;
+      this.door2Goal = 1;
+      this.door2Hold = hold;
+      return;
+    }
     if (!this.model.driverDoor) return;
     this.doorGoal = 1;
     this.doorHold = hold;
+  }
+
+  /** Has a door on that side (-1 = driver's -X side, +1 = passenger's +X side)? */
+  hasDoorOn(side: number): boolean {
+    return (side < 0 ? this.model.driverDoor : this.model.passengerDoor) !== null;
   }
 
   hasDoor(): boolean {
@@ -1710,6 +1725,15 @@ export class Vehicle implements OrbitTarget {
   }
 
   private animateDoor(dt: number): void {
+    if (this.model.passengerDoor && (this.door2Open > 0 || this.door2Goal > 0)) {
+      if (this.door2Goal === 1 && this.door2Open >= 1) {
+        this.door2Hold -= dt;
+        if (this.door2Hold <= 0) this.door2Goal = 0;
+      }
+      this.door2Open = this.door2Goal === 1 ? Math.min(1, this.door2Open + dt / 0.28) : Math.max(0, this.door2Open - dt / 0.28);
+      const t2 = this.door2Open;
+      this.model.setDoor(t2 * t2 * (3 - 2 * t2), 1);
+    }
     if (!this.model.driverDoor || (this.doorOpen === 0 && this.doorGoal === 0)) return;
     if (this.doorGoal === 1 && this.doorOpen >= 1) {
       this.doorHold -= dt;

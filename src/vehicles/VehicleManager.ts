@@ -18,6 +18,7 @@ import { TANK } from './VehicleSpec';
 import { Vehicle, type DriveInput, type Driver, type VehicleDeps } from './Vehicle';
 import type { VehicleSpec } from './VehicleSpec';
 import { VehicleAudio } from './VehicleAudio';
+import { Boarding } from './Boarding';
 import { ENERGY } from './Energy';
 import {
   CARGO_CAP, MAIN_LOAD_SECONDS, STATION_BONUS, STATION_COOLDOWN, TANKER_BLAST, TANKER_CAP, TANKER_FINE, CHARGE_PRICE_FULL, CHARGE_SECONDS, DELIVERY_BONUS, BONUS_CARGO, FILL_SECONDS, FUEL_PRICE_FULL, LOAD_SECONDS, MINE_LOAD, STAND_STILL, UNLOAD_SECONDS,
@@ -274,14 +275,17 @@ export class VehicleManager {
   /** Key presses (once per frame). */
   handleKeys(): void {
     const inp = this.d.input;
-    if (inp.wasPressed('KeyF')) {
-      if (this.driver) this.exit();
-      else {
+    if (inp.wasPressed('KeyF') && !this.boarding && !this.anim) {
+      if (this.driver) {
+        if (this.driver.hasDoor()) this.startExit();
+        else this.exit();
+      } else {
         const near = this.nearest(4);
         // only a car that has (almost) stopped - the AI stops for you when you stand in front of it
-        if (near && Math.abs(near.forwardSpeed) < 2.5 && !this.boarding) {
-          if (near.hasDoor()) {
-            // the door swings open first, then you climb in and it shuts behind you
+        if (near && Math.abs(near.forwardSpeed) < 2.5) {
+          if (near.hasDoor() && near.driver === null) this.startEnter(near); // empty car: walk to the door, open it, get in, sit down
+          else if (near.hasDoor()) {
+            // somebody inside: the door swings open first, he is pulled out and you climb in
             near.openDoor(0.9);
             this.boarding = { v: near, t: 0.35 };
           } else this.enter(near);
@@ -306,9 +310,76 @@ export class VehicleManager {
 
   /** A car whose door is swinging open before the player gets in (`t` = seconds left). */
   private boarding: { v: Vehicle; t: number } | null = null;
+  /** REAL GETTING IN / OUT (Boarding.ts): the player's body walking to the door and sitting down (or getting out). */
+  private anim: Boarding | null = null;
+
+  /** Empty car with a door: the player walks to the door, the door opens, he steps in and sits down; then he drives. */
+  private startEnter(v: Vehicle): void {
+    const pm = this.d.player.model.root;
+    pm.updateWorldMatrix(true, false);
+    const start = pm.getWorldPosition(new THREE.Vector3());
+    v.model.root.updateWorldMatrix(true, false);
+    v.model.root.worldToLocal(start);
+    const q = v.model.root.getWorldQuaternion(new THREE.Quaternion());
+    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+    const heading = pm.rotation.y - Math.atan2(f.x, f.z);
+    this.d.player.setInVehicle(true); // hides the player's own body and holds the capsule while the stand-in walks
+    // the nearer door: the driver's (-X) or the passenger's (+X) side; from the passenger door he slides across
+    const side = start.x > 0 && v.hasDoorOn(1) ? 1 : -1;
+    this.anim = new Boarding(v, 'in', start, heading, side);
+  }
+
+  /** Get out through the door: he turns to the door, steps out and stands beside the car; then the player walks again. */
+  private startExit(): void {
+    const v = this.driver!;
+    if (v.mode === 'fly' || v.mode === 'land' || v.mode === 'dive') {
+      this.d.toast?.(v.mode === 'dive' ? '🌊 আগে পানির ওপরে উঠুন (C)' : '🛬 আগে নামুন (N)');
+      return;
+    }
+    if (Math.abs(v.telemetry().speed) > 3) return; // can only get out when (almost) stopped
+    this.driver = null;
+    v.removeDriver();
+    v.abandonedFor = 0;
+    this.d.vehicleHud.hide();
+    this.d.suprimHud?.hide();
+    this.anim = new Boarding(v, 'out', new THREE.Vector3());
+  }
+
+  private tickAnim(dt: number): void {
+    const a = this.anim;
+    if (!a) return;
+    const v = a.v;
+    const alive = this.vehicles.includes(v) && v.state !== 'wrecked';
+    if (alive && a.mode === 'in' && Math.abs(v.forwardSpeed) > 3) { this.finishAnim(false); return; } // the car drove off
+    if (!alive || a.update(dt)) this.finishAnim(alive);
+  }
+
+  private finishAnim(ok: boolean): void {
+    const a = this.anim!;
+    this.anim = null;
+    const v = a.v;
+    if (a.mode === 'in') {
+      a.dispose();
+      if (ok && !this.driver) this.enter(v);
+      else this.d.player.setInVehicle(false);
+      return;
+    }
+    // out: the player stands where the stand-in stands
+    const p = a.feetScene(new THREE.Vector3());
+    a.dispose();
+    this.d.vehicle.origin.toWorld(p, this.tmp);
+    const ground = this.standY(v, this.tmp.x, this.tmp.z);
+    this.tmp.y = ground + Config.player.height / 2 + 0.3;
+    v.occupied = false;
+    v.abandonedFor = 0;
+    this.d.player.setInVehicle(false);
+    this.d.player.teleportTo(this.tmp);
+    this.d.orbit.setTarget(this.d.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance);
+  }
 
   /** Every frame. `focus` = world position of the camera/player (decides which vehicles are simulated). */
   update(alpha: number, focus: THREE.Vector3, dt = 1 / 60): void {
+    this.tickAnim(dt);
     if (this.boarding) {
       this.boarding.t -= dt;
       if (this.boarding.t <= 0) {
