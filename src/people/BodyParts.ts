@@ -1,5 +1,5 @@
 import {
-  ARM, BONE, HEAD_LIFT, HIP_X, J, LEG, NECK, SHOULDER_X, TORSO, armW, at, bootW, legW, neckW, propsOf, skinArrays, skirtW, slice, solid, torsoW, tubeData,
+  ARM, BONE, HEAD_LIFT, HIP_X, J, LEG, NECK, SHOULDER_X, TORSO, armW, at, bootW, legW, neckW, propsOf, shirtW, skinArrays, skirtW, slice, solid, torsoW, tubeData,
   type BodyType, type Ring, type TubeData, type V3, type Weights,
 } from './SkinMath';
 
@@ -104,8 +104,11 @@ export function buildParts(type: BodyType, lod: 0 | 1, outfit: Outfit): Part[] {
   const body = { sx: P.torsoX, sz: P.torsoZ };
 
   // ---- torso: trousers round the hips, shirt over the chest (hangs over the waistband), belt, neck ----
-  tube(slice(TORSO, 0.78, 1.0, body), segB, SLOT.pants, (_x, y) => torsoW(y));
-  tube(slice(TORSO, 0.985, 1.56, { ...body, grow: 0.008 }), segB, SLOT.shirt, (_x, y) => torsoW(y));
+  // SMOOTH HIPS (2026-12-07, Roktim: "pa er sathe komor mishe nai"): the seat of the trousers follows each thigh a little (skirt weights),
+  // so a stepping / sitting leg bends the hip with it instead of cutting into it
+  const shX = SHOULDER_X * P.shoulder;
+  tube(slice(TORSO, 0.78, 1.0, body), segB, SLOT.pants, (x, y) => (outfit === 'shirt' ? skirtW(x, y, 0.8, 0.5) : torsoW(y))); // (under a panjabi / lungi it stays with the hips, so it never shows through)
+  tube(slice(TORSO, 0.985, 1.56, { ...body, grow: 0.008 }), segB, SLOT.shirt, (x, y) => shirtW(x, y, shX));
   tube(slice(TORSO, 0.955, 0.995, { ...body, grow: 0.007 }), segB, SLOT.dark, (_x, y) => torsoW(y), false);
   tube(slice(NECK, 1.5, 1.66), lod ? 7 : 12, SLOT.skin, (_x, y) => neckW(y));
 
@@ -115,7 +118,7 @@ export function buildParts(type: BodyType, lod: 0 | 1, outfit: Outfit): Part[] {
     const topRing = ring(1.06, top[0] * P.torsoX + 0.006, top[1] * P.torsoZ + 0.006, 0, top[2]);
     const mk = (y: number, rx: number, rz: number): Ring => ring(y, rx * P.torsoX, rz * P.torsoZ);
     if (outfit === 'panjabi') {
-      tube([mk(0.55, 0.21, 0.16), mk(0.7, 0.2, 0.15), mk(0.85, 0.19, 0.132), mk(0.985, 0.17, 0.116), topRing], segB, SLOT.shirt, (x, y) => skirtW(x, y, 0.55, 0.55));
+      tube([mk(0.55, 0.235, 0.18), mk(0.7, 0.22, 0.165), mk(0.85, 0.212, 0.148), mk(0.985, 0.19, 0.128), topRing], segB, SLOT.shirt, (x, y) => skirtW(x, y, 0.55, 0.95)); // follows the thighs more: no knee poking through when walking
     } else {
       tube([mk(0.31, 0.15, 0.11), mk(0.55, 0.165, 0.115), mk(0.75, 0.172, 0.12), mk(0.9, 0.188, 0.128), mk(0.99, 0.167, 0.115), topRing], segB, SLOT.pants, (x, y) => skirtW(x, y, 0.31, 0.85));
     }
@@ -187,6 +190,37 @@ export function buildParts(type: BodyType, lod: 0 | 1, outfit: Outfit): Part[] {
   hs([0.019, 0.0065, 0.0085], [0, 1.5945, 0.0855], 12, 6, SLOT.lips); // lower lip
   hs([0.021, 0.0016, 0.004], [0, 1.5995, 0.089], 10, 4, SLOT.dark); // mouth line
   return parts;
+}
+
+/**
+ * The vest and its reflective bands as SKINNED parts (2026-12-07, Roktim: joints / bending): they bend with the spine and the shoulders like
+ * the shirt under them, instead of being a rigid shell on the chest bone that the shirt pokes through when the person walks or bends.
+ * Feet-at-0 coordinates (the same as buildParts). [0] = vest body, [1] = bands + straps.
+ */
+export function buildVestParts(type: BodyType): Part[] {
+  const P = propsOf(type);
+  const body = { sx: P.torsoX, sz: P.torsoZ };
+  const shX = SHOULDER_X * P.shoulder;
+  const w = (x: number, y: number): Weights => shirtW(x, y, shX);
+  const mk = (list: TubeData[], slot: number): Part => {
+    const pos: number[] = [];
+    const idx: number[] = [];
+    for (const t of list) {
+      const o = pos.length / 3;
+      for (const v of t.pos) pos.push(v);
+      for (const i of t.idx) idx.push(i + o);
+    }
+    const p = new Float32Array(pos);
+    const sk = skinArrays(p, w);
+    return { pos: p, idx, slot, skinIndex: sk.index, skinWeight: sk.weight, closed: false };
+  };
+  const vest = [tubeData(slice(TORSO, 1.03, 1.43, { ...body, grow: 0.013 }), SEG_BODY, false)];
+  const band = (y: number): TubeData => tubeData(slice(TORSO, y - 0.0275, y + 0.0275, { ...body, grow: 0.02 }), SEG_BODY, false);
+  const front = at(TORSO, 1.3);
+  const strapZ = (front[2] + front[1]) * P.torsoZ + 0.014;
+  const bands = [band(1.1), band(1.3)];
+  for (const sx of [-1, 1]) bands.push(boxData(0.026, 0.31, 0.012, [sx * 0.087 * P.torsoX, 1.305, strapZ]));
+  return [mk(vest, 0), mk(bands, 0)];
 }
 
 /** Hi-vis vest body (2026-12-07, like Roktim's reference photo: an orange vest OVER the t-shirt, sleeveless): a shell a little outside

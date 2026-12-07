@@ -1,5 +1,6 @@
 import { Config } from '../core/Config';
 import * as THREE from 'three';
+import { RiverShips } from './RiverShips';
 import type { PhysicsWorld } from '../physics/PhysicsWorld';
 import type { FloatingOrigin } from '../world/FloatingOrigin';
 import { ShipBody, type Gangway } from './ShipPhysics';
@@ -59,11 +60,16 @@ const wrapAngle = (a: number): number => {
  */
 export class ShipManager {
   private calls: Call[] = [];
+  /** OUR BOGURA: river traffic on the Jamuna */
+  private river: RiverShips | null = null;
   private time = 0;
   private tmp = new THREE.Vector3();
 
   constructor(private readonly d: ShipManagerDeps) {
-    if (Config.bogura.enabled) return; // OUR BOGURA: no sea, no port, no ships
+    if (Config.bogura.enabled) {
+      this.river = new RiverShips(d.root); // OUR BOGURA: no sea / port, but launches, cargo vessels and country boats on the Jamuna
+      return;
+    }
     // both ships start at their quay (so the player finds them there) and leave one after the other: only ONE ship may move in the shared lanes at a time
     this.addCall('container', new ContainerShipModel(SHIPS.container), containerRoute(), false);
     this.addCall('ferry', new ShipModel(SHIPS.ferry, { hollow: true }), ferryRoute(), true);
@@ -177,6 +183,7 @@ export class ShipManager {
   /** Every rendered frame. */
   update(dt: number, alpha: number, player: THREE.Vector3): void {
     this.time += dt;
+    this.river?.update(dt, player);
     for (const c of this.calls) {
       const st = c.traffic.state;
       const x = c.px + (c.cx - c.px) * alpha;
@@ -195,6 +202,7 @@ export class ShipManager {
   }
 
   dispose(): void {
+    this.river?.dispose();
     for (const c of this.calls) {
       this.d.root.remove(c.model.root);
       c.body.dispose();

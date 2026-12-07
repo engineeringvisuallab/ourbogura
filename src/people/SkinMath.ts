@@ -245,6 +245,22 @@ export function torsoW(y: number): Weights {
   ];
 }
 
+/**
+ * SMOOTH SHOULDERS (2026-12-07, Roktim: "hater sathe kadh mishe nai"): the shirt round the top of the shoulder follows the upper arm a
+ * little (like a real deltoid), so a raised / swinging arm pulls the shoulder with it instead of leaving a corner. `sx` = shoulder x.
+ */
+export function shirtW(x: number, y: number, sx: number): Weights {
+  const t = 0.4 * sstep(1.3, 1.46, y) * sstep(sx * 0.55, sx * 0.95, Math.abs(x));
+  if (t <= 0) return torsoW(y);
+  const w = torsoW(y); // y > 1.3: the hips entry is 0, its slot carries the arm
+  return [
+    [x < 0 ? BONE.armL : BONE.armR, t],
+    [w[1][0], w[1][1] * (1 - t)],
+    [w[2][0], w[2][1] * (1 - t)],
+    [w[3][0], w[3][1] * (1 - t)],
+  ];
+}
+
 /** Neck tube: held by the chest at the bottom, follows the head at the top. */
 export function neckW(y: number): Weights {
   const wc = 0.5 * (1 - sstep(1.47, 1.53, y));
@@ -261,7 +277,7 @@ export function legW(side: Side, y: number): Weights {
   const up = side === 'L' ? BONE.legL : BONE.legR;
   const shin = side === 'L' ? BONE.shinL : BONE.shinR;
   const foot = side === 'L' ? BONE.footL : BONE.footR;
-  const wh = 0.5 * sstep(0.88, 0.96, y); // top of the thigh is shared with the pelvis
+  const wh = 0.5 * sstep(0.8, 0.97, y); // top of the thigh is shared with the pelvis (wider band: a smooth hip, no crease)
   const r = 1 - wh;
   const tk = sstep(0.52, 0.37, y); // thigh -> shin round the knee
   const ta = sstep(0.15, 0.09, y); // shin -> foot round the ankle
@@ -278,7 +294,7 @@ export function armW(side: Side, y: number): Weights {
   const arm = side === 'L' ? BONE.armL : BONE.armR;
   const fore = side === 'L' ? BONE.foreL : BONE.foreR;
   const hand = side === 'L' ? BONE.handL : BONE.handR;
-  const wc = 0.55 * sstep(1.38, 1.47, y); // top of the shoulder is shared with the chest
+  const wc = 0.5 * sstep(1.3, 1.48, y); // top of the shoulder is shared with the chest (wider band: a round shoulder)
   const r = 1 - wc;
   const tk = sstep(1.22, 1.09, y); // upper arm -> forearm round the elbow
   const th = sstep(0.93, 0.87, y); // forearm -> hand round the wrist
@@ -297,7 +313,7 @@ export function armW(side: Side, y: number): Weights {
  */
 export function skirtW(x: number, y: number, hem: number, k: number): Weights {
   if (y > 0.97) return torsoW(y);
-  const t = sstep(0.97, hem, y) * k * sstep(0, 0.07, Math.abs(x));
+  const t = sstep(0.97, hem, y) * k * sstep(0, 0.03, Math.abs(x)); // (narrow centre: the cloth in front of a knee goes with that leg)
   return [
     [BONE.hips, 1 - t],
     [x < 0 ? BONE.legL : BONE.legR, t],
