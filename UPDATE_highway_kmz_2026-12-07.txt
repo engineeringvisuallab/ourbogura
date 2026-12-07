@@ -1,0 +1,4 @@
+OUR BOGURA 2026-12-07: Highway.kmz (N5 extended, Bogura Bypass, Bogura - Rangpur, Bogura 2nd Bypass 10 m + grass + slope).
+Copy every file of this zip over the project (same paths). Nothing to run: the road tiles and BoguraRoadData.ts are already made.
+Then:  npx tsc --noEmit   and start the game.
+If you change a KMZ: put it in tools/highway/ (one road per file) and run  python3 tools/make_bogura_highway_kmz.py

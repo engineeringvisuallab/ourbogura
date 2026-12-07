@@ -21,8 +21,16 @@ STEP = 20.0
 # highway name / number by file name (extend here for the next highways)
 JOIN_GAP = 400.0   # a KMZ drawn in pieces: the next piece may start up to this far (m) from the end of the chain
 NAMES = {'dhaka_bogura_highway': ('Dhaka - Bogura Highway', 'N5'),
+         'bogura_bypass': ('Bogura Bypass', 'N5-BP'),
+         'bogura_rangpur_highway': ('Bogura - Rangpur Highway', 'N5-R'),
+         'bogura_2nd_bypass': ('Bogura 2nd Bypass', 'BP2'),
          'natore_bogura_highway': ('Natore - Bogura Highway', 'N6'),
          'bogura_naogaon_highway': ('Bogura - Naogaon Highway', 'N507')}
+# SINGLE carriageway highways (Roktim 2026-12-07: "2nd bypass ta 10 wide er road. tobe road er pore kisu jaiga o grass tarpore slope"):
+# raised on its embankment everywhere, also inside the town area (tile nt = 1). ONE 10 m two-way carriageway on the axis, no median, no service lane | SH_SINGLE m paved edge (ribbon) | GRASS m flat grass verge on the embankment top | grass slope (RoadLift, 1:3 or flatter)
+SINGLE = {'bogura_2nd_bypass'}
+W_SINGLE, SH_SINGLE, GRASS = 10.0, 0.3, 3.0
+SEC_SINGLE = [5.0, 0, 3.5, 1.5, 1]
 
 t = open(ROOT + '/src/bogura/BoguraTerrainData.ts').read()
 O = re.search(r'BOGURA_ORIGIN_UTM45 = \{ e: (\d+), n: (\d+) \}', t); E0, N0 = float(O.group(1)), float(O.group(2))
@@ -173,6 +181,18 @@ for kmz in sorted(glob.glob(ROOT + '/tools/highway/*.kmz')):
     name, no = NAMES.get(key, (os.path.splitext(os.path.basename(kmz))[0].replace('_', ' '), 'HW-' + key[:6]))
     ax = resample(chaikin(read_centre(kmz)), STEP)
     print(name, no, 'axis', len(ax), 'points,', round(arc(ax)[-1]), 'm,', 'x', round(ax[:, 0].min()), '..', round(ax[:, 0].max()), 'z', round(ax[:, 1].min()), '..', round(ax[:, 1].max()))
+    if key in SINGLE:
+        # one two-way carriageway on the axis; the tile edge k = asphalt + paved edge + grass verge, so RoadLift keeps the embankment top flat over the grass
+        nb = 0
+        spans = bridge_spans(ax); nb += len(spans)
+        for pts, br in pieces(ax, spans):
+            i, j = tile_of(*pts[0]); d = load(i, j)
+            L = {'c': 0, 'm': 0, 'r': 1, 'h': 1, 'w': W_SINGLE, 'k': W_SINGLE / 2 + SH_SINGLE + GRASS, 'a': W_SINGLE / 2, 'nt': 1, 'n': name_idx(d, name), 'g': 1}
+            if br: L['b'] = 1
+            L['p'] = delta(pts); d['lines'].append(L)
+        roads.append({'no': no + '/1', 'name': name, 'cls': 'hwy', 'sec': SEC_SINGLE, 'sh': SH_SINGLE, 'p': [[round(float(v), 1) for v in ax.reshape(-1)]], 'g': 1})
+        print('  single 10 m carriageway + %.1f m grass verge, overpasses on it:' % GRASS, nb)
+        continue
     # the two carriageways run in opposite directions: the right one (+C) keeps the axis direction, the left one (-C) runs back
     sides = [(+1, 'R'), (-1, 'L')]
     nb = 0

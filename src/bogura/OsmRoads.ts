@@ -41,6 +41,8 @@ export interface OsmLine {
   sl?: boolean;
   /** a piece of a bazar flyover: s0 = where the piece starts along the whole flyover, len = the whole flyover (m); see flyLift */
   fly?: { s0: number; len: number };
+  /** a bypass on its own embankment (tile field nt = 1, Bogura 2nd Bypass): it keeps its raise and grass slopes inside the town area too */
+  noTown?: boolean;
   /** a line of a numbered real road (tools/make_bogura_roads.py, tile field r = 1): its asphalt is the EVCity ribbon (bogura/roads/BoguraRoadNet.ts) */
   real?: boolean;
   /** a real road: its drawn ribbon (asphalt + gravel) reaches this far (m) from the line (tile field k) */
@@ -63,7 +65,7 @@ export interface OsmTile {
   verts: Map<number, number[]>;
 }
 
-interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; w?: number; x?: number; f?: [number, number]; r?: number; k?: number; a?: number; dv?: number; p: number[] }[] }
+interface RawTile { names: string[]; lines: { c: number; m?: number; b?: number; n?: number; h?: number; w?: number; x?: number; f?: [number, number]; r?: number; k?: number; a?: number; dv?: number; nt?: number; p: number[] }[] }
 
 let base = '';
 let tileSet: Set<string> | null = null;
@@ -262,6 +264,7 @@ function buildTile(i: number, j: number, raw: RawTile): OsmTile {
     if (L.k) o.edge = L.k;
     if (L.a) o.asph = L.a;
     if (L.dv) o.div = true;
+    if (L.nt) { o.noTown = true; o.town = false; }
     if (L.f) { o.fly = { s0: L.f[0], len: L.f[1] }; o.town = false; }
     all.push(o);
   }

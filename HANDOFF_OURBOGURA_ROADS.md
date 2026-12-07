@@ -147,3 +147,16 @@ Water (rivers, ponds, from KMZ): see HANDOFF_OURBOGURA_WATER.md. The old shapefi
 - NOT checked in the game (no browser): look at the 13 overpasses (BoguraOverpassData, 0 - 12): flat ground, concrete floor under the deck (the road below must lie ON it, not be covered), and the seam deck <-> ramp walls (NOT changed, still the old design:
   bridge piece width hw + 0.5 with parapets vs ramp deck e = asphalt + 0.8 with walls 2.6 m out). tsc is clean.
 - Found, NOT fixed: on overpass #6 the main-lane road surface has a pit at u = +210 m (11.2 m vs 14.3 ground, 17.4 / 14.6 beside it; 11.4 in the old zip too) and a small dip at u = -90 (13.7). Probably the railway blend in `topAt` (`railDist`) or a pinned junction node. Tell Roktim; check next.
+
+## 2026-12-07 New Highway.kmz: N5 extended, Bogura Bypass, Bogura - Rangpur, Bogura 2nd Bypass (Roktim: "kmz ata bosate hobe. tobe 2nd bypass ta 10 wide er road. tobe road er pore kisu jaiga o grass tarpore slope")
+- Roktim's `Highway.kmz` (4 Placemarks) is kept in `tools/highway/source/` and split one file per Placemark into `tools/highway/` (the tool reads only the top folder):
+  Dhaka_Bogura_Highway.kmz (REPLACED: 35.4 km, same start at Chandaikona, now ends at (757, 3651) near Banani), Bogura_Bypass.kmz (10.1 km, (613, 3524) -> (-1386, -4463)),
+  Bogura_Rangpur_Highway.kmz (25.8 km, (-1360, -4575) -> (592, -29139)), Bogura_2nd_Bypass.kmz (15.8 km, (-1283, -4494) round the east side -> (1193, 4660)).
+- Dhaka, Bypass, Rangpur: the N5 divided section (as above, + service lanes). Numbers in NAMES: N5, N5-BP, N5-R, BP2 (placeholders). Overpasses found on them: 3 + 4 + 1.
+- BOGURA 2nd BYPASS = SINGLE section (`SINGLE` in make_bogura_highway_kmz.py): ONE 10 m two-way carriageway on the axis (2 x 3.5 m lanes + 1.5 m paved edge each side, sec [5, 0, 3.5, 1.5, 1]),
+  no median, no service lane | 0.3 m edge strip (ribbon `sh`) | 3 m flat GRASS verge (tile k = 8.3, so RoadLift keeps the embankment top flat over it; terrain shader = grass) | grass side slope
+  (RoadLift: max(1:3, lift / 8), about 5 - 9 m wide at 1.5 - 3.5 m height).
+- New tile field `nt: 1` (OsmLine.noTown): the 2nd bypass stays on its embankment inside the town area too (332 of 787 axis points are in `townAt`; without it they dropped to street level 0.25 - 0.5 m with no slope).
+- Measured headless (rolldown bundle + real tiles): across the 2nd bypass the surface is flat 0 - 8.3 m from the axis (1.7 - 3.2 m above the DEM), then drops 0.33 m per m. tsc clean. NOT looked at in the game.
+- NOT done: the joins. Gaps as drawn in the KMZ: Dhaka end -> Bypass start about 190 m (Banani), Bypass end -> Rangpur start about 115 m and the 2nd bypass start about 100 m from them (Matidali), 2nd bypass north end (1193, 4660)
+  vs the N5. No junction pads there yet (waiting for Roktim's mor images, like the other mors). Side roads still stop at the OLD highway edges.
