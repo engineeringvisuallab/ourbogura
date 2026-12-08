@@ -91,6 +91,19 @@ export class Train {
   /** Signal limit (track distance where the train must stop) of the last step; Infinity = green. */
   signalLimit = Infinity;
   private approachSent = false;
+  /**
+   * TRAIN DRIVING (2026-12-08, Roktim: "chaile train chalano jabe"): the player's own train. It is a normal member of the fleet (signals, views,
+   * colliders, map marker, station board), but the player drives it: `throttle` -1 (full brake) .. 0 (coast) .. 1 (full power); at a platform it
+   * waits until `departReq` is set. ATP (automatic train protection) never lets it pass a red signal, overrun the platform end or go much over the
+   * line speed: it brakes by itself and sets `atp`.
+   */
+  manual = false;
+  throttle = 0;
+  departReq = false;
+  emergency = false;
+  atp = false;
+  /** Line speed limit (m/s) at the front of the train (manual trains, for the cab display). */
+  limit = 0;
   /** Distance travelled (m) and counters. */
   odometer = 0;
   stops = 0;
@@ -100,7 +113,11 @@ export class Train {
   private offN: number[] = [];
   private offR: number[] = [];
 
-  constructor(readonly id: number, private fleet: TrainFleet, node: EndKey, readonly keepEvents: boolean) {
+  /** False when a manual train could not be put on its platform (another train holds the track): the fleet drops it. */
+  placed = true;
+
+  constructor(readonly id: number, private fleet: TrainFleet, node: EndKey, readonly keepEvents: boolean, manual = false) {
+    this.manual = manual;
     this.node = node;
     this.leg = fleet.chooseLeg(this, node);
     this.path = fleet.pathFor(this.leg);
@@ -120,7 +137,10 @@ export class Train {
       a += CONSIST[j].length + CAR_GAP;
       b += CONSIST[CONSIST.length - 1 - j].length + CAR_GAP;
     }
-    fleet.signals?.attach(this);
+    if (manual) {
+      this.dwell = 0;
+      if (fleet.signals) this.placed = fleet.signals.tryAttach(this);
+    } else fleet.signals?.attach(this);
   }
 
   /** Path of the leg the train will drive next (the one it leaves on after the dwell). */
@@ -206,7 +226,11 @@ export class Train {
     this.prevS = this.s;
     const sig = this.fleet.signals;
     if (this.state === 'dwell') {
-      this.dwell -= dt;
+      if (this.manual) {
+        this.dwell = 0;
+        this.limit = 0;
+        if (!this.departReq) return;
+      } else this.dwell -= dt;
       if (this.dwell <= 0) {
         // platform (starter) signal: the route through the throat and the first block of the outbound track must be clear
         if (sig && !sig.canDepart(this)) {
@@ -223,8 +247,13 @@ export class Train {
           this.held = false;
           this.notice(t, 'clear', this.station, true);
         }
+        this.departReq = false;
         this.depart(t);
       }
+      return;
+    }
+    if (this.manual) {
+      this.stepManual(dt, t);
       return;
     }
     const p = this.path;
@@ -257,6 +286,58 @@ export class Train {
       this.notice(t, 'clear', this.leg.toStation, false);
     }
     if (this.s >= p.sStop - 0.02) this.arrive(t);
+  }
+
+  /** One fixed step of the player's train: the driver's throttle / brake, with ATP over it. */
+  private stepManual(dt: number, t: number): void {
+    const p = this.path;
+    const sig = this.fleet.signals;
+    const lim = sig ? sig.advance(this) : Infinity;
+    this.signalLimit = lim;
+    this.limit = p.limitAt(this.s);
+    const B = TRAIN.maxBrake;
+    // the highest speed ATP allows here: a little over the line limit, and always able to stop at a red signal and at the platform end
+    let vAllowed = p.atpAt(this.s);
+    if (lim !== Infinity) vAllowed = Math.min(vAllowed, Math.sqrt(Math.max(0, 2 * B * 0.85 * (lim - this.s - 1.5))));
+    let a: number;
+    if (this.emergency) a = -B * 1.2;
+    else if (this.throttle > 0.02) a = this.throttle * TRAIN.accel * Math.max(0.35, 1 - this.v / (TRAIN.maxSpeed * 1.15));
+    else if (this.throttle < -0.02) a = this.throttle * B;
+    else a = -0.04 - this.v * 0.0012; // coasting: rolling resistance and air drag
+    // platform stop assist: slow near the stop mark -> the train creeps to the mark (from up to 150 m) by itself (the doors line up with the platform)
+    const toStop = p.sStop - this.s;
+    const assist = !this.emergency && toStop < 150 && this.v < 4 && this.throttle <= 0.02;
+    if (assist) {
+      const want = Math.min(3.5, Math.sqrt(2 * 0.5 * Math.max(0, toStop)) + 0.15);
+      a = Math.max(-B, Math.min(TRAIN.accel, (want - this.v) / dt));
+    }
+    this.atp = this.v > vAllowed + 0.05;
+    if (this.atp) a = Math.min(a, -B);
+    else if (this.v + a * dt > vAllowed) a = Math.max(-B * 1.2, Math.min(a, (vAllowed - this.v) / dt));
+    this.v = Math.max(0, this.v + a * dt);
+    const ds = this.v * dt;
+    this.s = Math.min(this.s + ds, p.sStop);
+    this.odometer += ds;
+    if (!this.approachSent && this.s >= p.sStop - APPROACH_NOTICE) {
+      this.approachSent = true;
+      this.notice(t, 'approach', this.leg.toStation);
+    }
+    this.atRed = lim !== Infinity && this.v < 0.3 && lim - this.s < 30;
+    // stopped at the platform (the front within 25 m of the stop mark): the train has arrived
+    if (p.sStop - this.s < 0.3 && this.v < 3.6) {
+      this.emergency = false;
+      this.arrive(t);
+    }
+  }
+
+  /** TRAIN DRIVING: the legs the player's train may take from the platform it stands at, and which one is chosen now. */
+  legChoices(): readonly GraphLeg[] {
+    return this.fleet.graph.legsFrom(this.node);
+  }
+
+  /** Choose the next leg (only while standing). */
+  chooseNext(leg: GraphLeg): void {
+    if (this.state === 'dwell') this.leg = leg;
   }
 
   private depart(t: number): void {
@@ -321,6 +402,8 @@ export class TrainFleet {
   /** Called for every train notice (arrive, depart, reverse, approach, hold, clear). */
   readonly listeners: ((n: TrainNotice) => void)[] = [];
   private paths = new Map<string, LegPath>();
+  /** Train ids are never reused (the player's train comes and goes). */
+  private nextId = 0;
   private acc = 0;
 
   /** Seconds since the last fixed step (0 .. TRAIN.dt): the view extrapolates the running trains by this much. */
@@ -360,9 +443,34 @@ export class TrainFleet {
   /** Put a train, standing at a platform and about to dwell, on the arrival end `node`. */
   spawn(node: EndKey): Train {
     if (!this.graph.nodes.has(node)) throw new Error(`no such station end: ${node}`);
-    const t = new Train(this.trains.length, this, node, !!this.opts.keepEvents);
+    const t = new Train(this.nextId++, this, node, !!this.opts.keepEvents);
     this.trains.push(t);
     return t;
+  }
+
+  /** TRAIN DRIVING: the player's own train on the platform of `node`; null when that platform track is taken by another train. */
+  spawnManual(node: EndKey): Train | null {
+    if (!this.graph.nodes.has(node)) return null;
+    const t = new Train(this.nextId++, this, node, false, true);
+    if (!t.placed) {
+      this.signals?.release(t.id);
+      return null;
+    }
+    this.trains.push(t);
+    return t;
+  }
+
+  /** TRAIN DRIVING: take a train off the line (the player leaves the driving mode). */
+  remove(t: Train): void {
+    const i = this.trains.indexOf(t);
+    if (i >= 0) this.trains.splice(i, 1);
+    this.signals?.release(t.id);
+  }
+
+  /** Train by id (ids are not array indices once a train was removed). */
+  byId(id: number): Train | undefined {
+    for (const t of this.trains) if (t.id === id) return t;
+    return undefined;
   }
 
   /** Advance the simulation by `dt` seconds (any size; split into fixed steps). */

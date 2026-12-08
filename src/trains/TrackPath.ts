@@ -129,6 +129,9 @@ export class LegPath {
   readonly radius: Float64Array;
   /** Speed envelope for the front of the train (m/s). */
   readonly env: Float64Array;
+  /** Line speed limit per sample (no platform braking curve): limitAt(). */
+  private lim!: Float64Array;
+  private atpEnv!: Float64Array;
   /** Where the front stands at the start / where it must stop (track distance). */
   readonly sStart: number;
   readonly sStop: number;
@@ -264,6 +267,16 @@ export class LegPath {
       eff[i] = v;
     }
     // braking: backward pass; the front must be at rest at sStop (the last sample before the stop looks at the stop itself, not at the next sample)
+    this.lim = eff;
+    // TRAIN DRIVING: the ATP curve of a player's train: the line limits, braked to in advance with the strongest braking, and 0 at the stop
+    this.atpEnv = new Float64Array(n);
+    for (let i = n - 1; i >= 0; i--) {
+      if (this.cum[i] >= this.sStop) { this.atpEnv[i] = 0; continue; }
+      const nextIsStop = i + 1 >= n || this.cum[i + 1] >= this.sStop;
+      const nextV = nextIsStop ? 0 : this.atpEnv[i + 1];
+      const dist = (nextIsStop ? this.sStop : this.cum[i + 1]) - this.cum[i];
+      this.atpEnv[i] = Math.min(eff[i] * 1.08 + 0.5, Math.sqrt(nextV * nextV + 2 * TRAIN.maxBrake * 0.85 * dist));
+    }
     this.env = new Float64Array(n);
     for (let i = n - 1; i >= 0; i--) {
       if (this.cum[i] >= this.sStop) {
@@ -310,6 +323,23 @@ export class LegPath {
     const t = Math.max(0, Math.min(1, (c - this.cum[i]) / span));
     // near the stop the exact braking curve (the samples are 5 m apart)
     return Math.min(this.env[i] + (this.env[j] - this.env[i]) * t, Math.sqrt(2 * TRAIN.serviceBrake * (this.sStop - s)));
+  }
+
+  /** TRAIN DRIVING (player train): the line speed limit (m/s) at s: curves, links, crossover, station zones, WITHOUT the braking curve to the platform. */
+  limitAt(s: number): number {
+    const c = Math.max(0, Math.min(this.length, s));
+    const i = this.find(c);
+    const j = Math.min(this.n - 1, i + 1);
+    return Math.min(this.lim[i], this.lim[j]);
+  }
+
+  /** TRAIN DRIVING: the highest speed ATP allows at s (line limits braked to in advance, stop at sStop). */
+  atpAt(s: number): number {
+    if (s >= this.sStop) return 0;
+    const c = Math.max(0, s);
+    const i = this.find(c);
+    const j = Math.min(this.n - 1, i + 1);
+    return Math.min(this.atpEnv[i], this.atpEnv[j] + 0.5, Math.sqrt(2 * TRAIN.maxBrake * 0.85 * (this.sStop - s)));
   }
 
   /** Is s (the front) inside a limited zone including the tail extension (curves are not zones)? */

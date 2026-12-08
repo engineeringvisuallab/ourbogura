@@ -73,6 +73,8 @@ export class TrainSelector {
 
   update(px: number, pz: number): { add: number[]; remove: number[] } {
     const add: number[] = [], remove: number[] = [];
+    // a train that left the line (the player's own train) loses its colliders
+    for (const id of [...this.active]) if (!this.manager.byId(id)) { this.active.delete(id); remove.push(id); }
     for (const t of this.manager.trains) {
       const d = this.manager.distanceTo(t, px, pz);
       const has = this.active.has(t.id);
@@ -101,6 +103,26 @@ export class TrainManager {
 
   get trains(): readonly Train[] {
     return this.fleet.trains;
+  }
+
+  byId(id: number): Train | undefined {
+    return this.fleet.byId(id);
+  }
+
+  /** TRAIN DRIVING: the player's own train on the platform of station end `node` (null = that track is taken). */
+  spawnPlayerTrain(node: string): Train | null {
+    return this.fleet.spawnManual(node);
+  }
+
+  /** TRAIN DRIVING: take a train off the line (its view goes at once; the colliders on the next physics check). */
+  removeTrain(t: Train): void {
+    const v = this.views.get(t.id);
+    if (v) {
+      v.dispose();
+      this.views.delete(t.id);
+      this.disposed++;
+    }
+    this.fleet.remove(t);
   }
 
   get visibleCount(): number {

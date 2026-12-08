@@ -169,6 +169,26 @@ export class SignalSystem {
     }
   }
 
+  /** TRAIN DRIVING: like attach(), but all or nothing and without throwing: false (and nothing taken) when another train holds a block. */
+  tryAttach(train: Train): boolean {
+    const B = this.blocksOf(train.path);
+    const [i0, i1] = B.range(train.s - TRAIN_LENGTH - BLOCK.releaseMargin, train.s);
+    for (let i = i0; i <= i1; i++) for (const b of B.ids[i]) {
+      const o = this.owner.get(b);
+      if (o !== undefined && o !== train.id) return false;
+    }
+    for (let i = i0; i <= i1; i++) for (const b of B.ids[i]) this.take(train.id, b);
+    return true;
+  }
+
+  /** TRAIN DRIVING: a train leaves the line (the player's own train is removed): free every block it holds. */
+  release(id: number): void {
+    for (const b of [...this.set(id)]) this.free(id, b);
+    this.claims.delete(id);
+    this.blockedBy.delete(id);
+    for (const [k, v] of [...this.blockedBy]) if (v === id) this.blockedBy.delete(k);
+  }
+
   /**
    * Can a standing train leave now? All blocks from its start to the end of the throat (+30 m) (terminal reversal: to the end of the crossover)
    * and the first block after it must be free. All or nothing, so a waiting train does not hold blocks it cannot use.

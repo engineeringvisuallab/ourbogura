@@ -42,7 +42,9 @@ export class TrainPhysics {
       for (const id of remove) this.remove(id);
     }
     for (const [id, list] of this.bodies) {
-      const boxes = trainBoxes(this.manager.trains[id]);
+      const t = this.manager.byId(id);
+      if (!t) continue;
+      const boxes = trainBoxes(t);
       for (let k = 0; k < list.length; k++) this.place(list[k], boxes[k]);
     }
   }
@@ -55,7 +57,9 @@ export class TrainPhysics {
   private create(id: number): void {
     const R = this.physics.RAPIER;
     const world = this.physics.world;
-    const boxes = trainBoxes(this.manager.trains[id]);
+    const t = this.manager.byId(id);
+    if (!t) return;
+    const boxes = trainBoxes(t);
     const list: RAPIER.RigidBody[] = [];
     for (const b of boxes) {
       const body = world.createRigidBody(

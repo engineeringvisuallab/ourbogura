@@ -320,6 +320,32 @@ export class RailTrackLayer {
   }
 
   /**
+   * TRAIN WALK / DRIVE (2026-12-08): which side of the track the platform of the station near (x, z) is on (the same nearest-track rule
+   * buildStation uses: kit +z = the platform side). Returns the unit normal towards the platform, the platform edge distance from the track
+   * centre and the platform top height, or null when no station is within 400 m.
+   */
+  platformSide(x: number, z: number): { nx: number; nz: number; edge: number; top: number } | null {
+    const st = this.stations.find((s) => Math.hypot(s.x - x, s.z - z) < 400);
+    if (!st) return null;
+    let best = Infinity, bl = -1, bk = 0;
+    RAIL_LINES.forEach((L, li) => {
+      if (!L.p.some((q) => Math.abs(q[0] - st.x) < 2000 && Math.abs(q[1] - st.z) < 2000)) return;
+      const t = this.track(li);
+      for (let k = 0; k < t.x.length; k++) {
+        const d = (t.x[k] - st.x) ** 2 + (t.z[k] - st.z) ** 2;
+        if (d < best) { best = d; bl = li; bk = k; }
+      }
+    });
+    if (bl < 0 || best > 300 * 300) return null;
+    const t = this.track(bl);
+    const a = Math.max(0, bk - 3), b = Math.min(t.x.length - 1, bk + 3);
+    let dx = t.x[b] - t.x[a], dz = t.z[b] - t.z[a];
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l; dz /= l;
+    return { nx: -dz, nz: dx, edge: 1.68, top: t.y[bk] + 0.17 + 0.84 };
+  }
+
+  /**
    * The station at (x, z): a design from the structures thread's rail kit (src/bogura/railkit, all code), laid along the nearest track
    * (kit frame: tracks along x, main track at z = 0, platform on +z, y = 0 = rail top), with its English + Bangla name boards.
    * Bogura: colonial red-brick station; the junctions: 4-track junction; Joypurhat: modern vault; the town halts: sawtooth roof; the rest: village halt.

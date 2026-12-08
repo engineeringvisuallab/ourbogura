@@ -6,12 +6,14 @@ import { AISLE_EYE, CAB_EYE, NOSE_X, SEAT_EYE } from '../trains/TrainMesh';
 import { pathIndex } from '../trains/TrainRide';
 import type { CarPose, Train } from '../trains/TrainSim';
 import type { TunnelProbe } from '../trains/TunnelProbe';
+import { WALK_EYE_Y, type WalkSpot } from '../trains/TrainWalk';
 import { clamp } from '../utils/math';
 import type { FloatingOrigin } from '../world/FloatingOrigin';
 import type { CameraMode } from './CameraController';
 
 /**
  * The camera of a train passenger (C cycles the views):
+ *   walk     first person, WALKING inside the train (W A S D through the coaches and into the cab; TrainRider moves `walk`)
  *   seat     first person at a window seat of the car, mouse looks around (out of the window, down the saloon)
  *   aisle    first person standing in the aisle
  *   cab      the driver's eyes in the LEADING cab (locomotive or driving trailer): the track, signals and stations ahead
@@ -20,9 +22,10 @@ import type { CameraMode } from './CameraController';
  * Every view is placed from the train's own pose, so it never depends on the physics (no ray pulls the camera into the train any more) and the
  * near plane is short enough to sit inside the saloon.
  */
-export type TrainViewMode = 'seat' | 'aisle' | 'cab' | 'outside' | 'cine';
-export const TRAIN_VIEWS: readonly TrainViewMode[] = ['seat', 'aisle', 'cab', 'outside', 'cine'];
+export type TrainViewMode = 'walk' | 'seat' | 'aisle' | 'cab' | 'outside' | 'cine';
+export const TRAIN_VIEWS: readonly TrainViewMode[] = ['walk', 'seat', 'cab', 'outside', 'cine'];
 export const TRAIN_VIEW_NAMES: Record<TrainViewMode, string> = {
+  walk: 'ট্রেনের ভেতরে হাঁটা (W A S D)',
   seat: 'জানালার ধারের সিট',
   aisle: 'বগির ভেতরে দাঁড়িয়ে',
   cab: 'ড্রাইভারের কেবিন',
@@ -34,9 +37,12 @@ export interface TrainRideRef {
   train: Train;
   /** Physical car index (0 = the locomotive as built) the player rides in. */
   car: number;
+  /** Where the player stands when walking inside (car frame); the walk view follows it. */
+  walk?: WalkSpot;
 }
 
 const LENS: Record<TrainViewMode, { near: number; fov: number }> = {
+  walk: { near: 0.12, fov: 74 },
   seat: { near: 0.15, fov: 72 },
   aisle: { near: 0.15, fov: 72 },
   cab: { near: 0.15, fov: 68 },
@@ -47,7 +53,7 @@ const LENS: Record<TrainViewMode, { near: number; fov: number }> = {
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class TrainCamera implements CameraMode {
-  view: TrainViewMode = 'seat';
+  view: TrainViewMode = 'walk';
   /** Look direction relative to the direction of travel (inside views): yaw (+ = left), pitch (+ = up), radians. */
   yaw = 0;
   pitch = 0;
@@ -83,8 +89,8 @@ export class TrainCamera implements CameraMode {
   }
 
   /** Called when the player boards: start at the window seat, looking ahead. */
-  reset(): void {
-    this.view = 'seat';
+  reset(view: TrainViewMode = 'walk'): void {
+    this.view = view;
     this.yaw = 0;
     this.pitch = 0;
     this.t = 0;
@@ -119,7 +125,7 @@ export class TrainCamera implements CameraMode {
     const m = this.input.consumeMouseDelta();
     const wheel = this.input.consumeWheel();
     const k = Config.camera.mouseSensitivity;
-    const inside = this.view === 'seat' || this.view === 'aisle' || this.view === 'cab';
+    const inside = this.view === 'walk' || this.view === 'seat' || this.view === 'aisle' || this.view === 'cab';
     if (inside) {
       this.yaw = Math.atan2(Math.sin(this.yaw - m.x * k), Math.cos(this.yaw - m.x * k));
       this.pitch = clamp(this.pitch - m.y * k, -0.95, 1.15);
@@ -130,7 +136,8 @@ export class TrainCamera implements CameraMode {
     }
 
     // frame of the car: nose direction (model +x), up, across, exactly like TrainView
-    const j = this.view === 'cab' ? 0 : pathIndex(t, r.car);
+    const walking = this.view === 'walk' && !!r.walk;
+    const j = this.view === 'cab' ? 0 : pathIndex(t, walking ? r.walk!.car : r.car);
     const p = t.carPose(j, this.pose);
     const s = p.flipped ? -1 : 1;
     this.nose.set(p.fx * s, p.fy * s, p.fz * s);
@@ -142,7 +149,11 @@ export class TrainCamera implements CameraMode {
 
     if (inside) {
       let ex = 0, ey = AISLE_EYE.y, ez = 0;
-      if (this.view === 'seat') {
+      if (walking) {
+        ex = r.walk!.along;
+        ey = WALK_EYE_Y + Math.sin(this.t * 7.5) * 0.012 * (r.train.v > 0.5 ? 1 : 0); // a little sway while running
+        ez = r.walk!.lat;
+      } else if (this.view === 'seat') {
         ex = -s * SEAT_EYE.x;
         ey = SEAT_EYE.y;
         ez = SEAT_EYE.z;

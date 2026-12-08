@@ -7,6 +7,7 @@ import { CoordHud } from '../ui/CoordHud';
 import { RailTrackLayer } from '../bogura/RailTrackLayer';
 import { evcPlaceOf } from '../bogura/EvcPlaces';
 import { BoguraTrains } from '../bogura/BoguraTrains';
+import { BoguraTrainRider } from '../bogura/BoguraTrainRider';
 import { AnimalCallDriver } from '../audio/AnimalSounds';
 import { AmbientNature } from '../audio/AmbientNature';
 import { townBuiltAt } from '../bogura/town/TownBlock';
@@ -339,6 +340,8 @@ export class Engine {
   private bogRoads: OsmRoadLayer | null = null;
   private bogRail: RailTrackLayer | null = null;
   private bogTrains: BoguraTrains | null = null;
+  /** TRAIN WALK / DRIVE (2026-12-08): the player on the Bogura trains (walk inside, Shift+F = drive your own train). */
+  private bogRider: BoguraTrainRider | null = null;
   /** Cow, goat, dog, cat, hen, duck, crow and bird calls (synthesised, AnimalSounds.ts). */
   private animalCalls = new AnimalCallDriver();
   private callRight = new THREE.Vector3();
@@ -557,7 +560,8 @@ export class Engine {
     this.cameraController.setFirstPersonCamera(this.firstPerson);
     // passenger camera of the trains: seat / aisle / driver's cab / outside / cinematic (C cycles while riding)
     this.trainCam = new TrainCamera(this.camera, this.input, () => this.trainRider.ride, this.world.origin, this.world.terrain, new TunnelProbe(this.rail));
-    this.cameraController.setTrainCamera(this.trainCam);
+    // the train camera slot serves both: the Bogura trains' rider (walk / cab / outside) and the old passenger camera
+    this.cameraController.setTrainCamera({ update: (dt: number) => (this.bogRider?.riding ? this.bogRider.cameraMode.update(dt) : this.trainCam.update(dt)) });
     // START VIEW: the camera stands behind the player on the apron and looks over F4 at the mall's west door
     this.orbit.yaw = Math.atan2(-this.startPoint.ux, -this.startPoint.uz);
 
@@ -720,17 +724,45 @@ export class Engine {
       canBoard: () => this.player.active && !this.player.inVehicle && !this.cameraController.isFreeFly && !this.vehicles.driver && !this.helis.pilot && !this.boats.skipper,
       prompt: (t) => this.ridePrompt.set(t),
       toast: (t) => this.toast.show(t, 3400),
-      onRide: (on) => {
+      // TRAIN WALK / DRIVE (2026-12-08): walk inside with W A S D, Shift+F at a station = drive your own train
+      isDown: (c) => this.input.isDown(c),
+      wasPressed: (c) => this.input.wasPressed(c),
+      walkView: () => this.cameraController.isTrainView && this.trainCam.view === 'walk',
+      lookYaw: () => this.trainCam.yaw,
+      onRide: (on, driving) => {
         if (on) {
-          this.trainCam.reset();
+          this.trainCam.reset(driving ? 'cab' : 'walk');
           this.cameraController.enterTrainView();
-          this.toast.show('🚆 C চাপলে ক্যামেরা বদলাবে: সিট · দাঁড়িয়ে · ড্রাইভার কেবিন · বাইরে · সিনেমাটিক', 4200);
+          this.toast.show('🚆 C চাপলে ক্যামেরা বদলাবে: হাঁটা · সিট · ড্রাইভার কেবিন · বাইরে · সিনেমাটিক', 4200);
         } else {
           this.cameraController.exitTrainView();
           this.orbit.setTarget(this.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance);
         }
       },
     });
+    if (this.bogTrains) {
+      this.bogRider = new BoguraTrainRider({
+        trains: this.bogTrains,
+        rail: this.bogRail,
+        ground: (x, z) => this.world.terrain.heightAt(x, z),
+        camera: this.camera,
+        input: this.input,
+        origin: this.world.origin,
+        player: this.player,
+        canBoard: () => this.player.active && !this.player.inVehicle && !this.cameraController.isFreeFly && !this.vehicles.driver && !this.helis.pilot && !this.boats.skipper && !this.trainRider.riding && this.input.gameplayActive,
+        prompt: (t) => this.ridePrompt.set(t),
+        toast: (t, ms) => this.toast.show(t, ms ?? 3400),
+        onRide: (on) => {
+          if (on) {
+            if (this.fpActive) this.setFirstPerson(false);
+            this.cameraController.enterTrainView();
+          } else {
+            this.cameraController.exitTrainView();
+            this.orbit.setTarget(this.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance);
+          }
+        },
+      });
+    }
     this.planeRider = new PlaneRider({
       planes: this.airplanes,
       player: this.player,
@@ -1217,7 +1249,7 @@ export class Engine {
       if (err) this.toast.show(err, 4000);
     }
     this.input.enterAsF = !this.race.startPromptShown; // Enter = F (get in / out), except at the race start where Enter starts the race
-    if (!this.shipPilot.handleKeys() && !this.trainRider.handleKeys() && !this.playerJet.handleKeys() && !this.playerPlane.handleKeys() && !this.planeRider.handleKeys() && !this.boats.handleKeys() && !this.helis.handleKeys()) this.vehicles.handleKeys();
+    if (!(this.bogRider?.handleKeys() ?? false) && !this.shipPilot.handleKeys() && !this.trainRider.handleKeys() && !this.playerJet.handleKeys() && !this.playerPlane.handleKeys() && !this.planeRider.handleKeys() && !this.boats.handleKeys() && !this.helis.handleKeys()) this.vehicles.handleKeys();
     // P (while driving): camera at the driver's real eye position, P again: back to the chase camera. P (on foot): the player's own eyes (first person), P again: back to the orbit camera
     if (this.input.wasPressed('KeyP')) {
       if (this.fpActive) this.setFirstPerson(false);
@@ -1309,6 +1341,7 @@ export class Engine {
     if (this.bogTrains) {
       const cx = this.camera.position.x + this.world.origin.origin.x, cz = this.camera.position.z + this.world.origin.origin.z;
       this.bogTrains.update(dt, cx, cz);
+      this.bogRider?.update(dt); // after the trains moved: walk inside / drive, the player moves with the car
     }
     this.farm.update(dt);
     this.combat.update(dt, canShoot && !this.vehicles.playerTank && !this.mall.inside); // in the tank the left mouse button fires the cannon instead
@@ -2107,6 +2140,7 @@ export class Engine {
     this.bogAreas?.dispose();
     this.bogRoads?.dispose();
     this.bogRail?.dispose();
+    this.bogRider?.dispose();
     this.bogTrains?.dispose();
     this.animalCalls.dispose();
     this.nature.dispose();
