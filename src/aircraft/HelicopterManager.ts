@@ -4,7 +4,7 @@ import type { Player } from '../characters';
 import { Config } from '../core/Config';
 import type { InputManager } from '../input/InputManager';
 import { PhysicsConfig } from '../physics/PhysicsConfig';
-import type { TerrainPhysics } from '../terrain';
+import type { TerrainGenerator, TerrainPhysics } from '../terrain';
 import type { HUD } from '../ui/HUD';
 import type { HelicopterHUD } from '../ui/HelicopterHUD';
 import type { VehicleManager } from '../vehicles';
@@ -12,6 +12,7 @@ import { Helicopter, type FlightInput, type HelicopterDeps } from './Helicopter'
 import { HelicopterAudio } from './HelicopterAudio';
 import { HelicopterModel } from './HelicopterModel';
 import { Boarding } from '../vehicles/Boarding';
+import { AircraftWreck, ejectPoint, type CrashFx } from '../combat/AircraftWreck';
 
 export interface HelicopterManagerDeps {
   heli: HelicopterDeps;
@@ -24,6 +25,9 @@ export interface HelicopterManagerDeps {
   helicopterHud: HelicopterHUD;
   /** World position -> screen pixels (null if behind the camera). */
   project: (world: THREE.Vector3) => { x: number; y: number } | null;
+  /** Explosion / fire / smoke for a crash. */
+  crashFx?: () => CrashFx | null;
+  toast?: (text: string, ms?: number) => void;
 }
 
 const ENTER_DIST = 6;
@@ -42,7 +46,66 @@ export class HelicopterManager {
   private flight: FlightInput = { pitch: 0, roll: 0, yaw: 0, up: false, down: false, boost: false };
   private tourTargets = new Map<Helicopter, { target: THREE.Vector3; landingApproach: boolean }>();
 
+  /** Burning wrecks (one per crashed helicopter) and the time until the helicopter is repaired. */
+  private wrecks = new Map<Helicopter, { w: AircraftWreck; t: number }>();
+  private ejectVel = new THREE.Vector3();
+  private sample: ReturnType<TerrainGenerator['makeSample']> | null = null;
+
   constructor(private d: HelicopterManagerDeps) {}
+
+  /**
+   * CRASH (Roktim 2026-12-08: "bust hoye jabe, player beriye jabe, agun dhore jabe"): the flown helicopter blows up where it hit the ground,
+   * the pilot is thrown out alive, the blackened wreck burns; after ~40 s the helicopter is repaired where it lies (paint back, upright).
+   */
+  private crash(h: Helicopter): void {
+    const impact = h.crashImpact;
+    h.crashImpact = 0;
+    h.wrecked = true;
+    h.engineOn = false;
+    h.getWorldPosition(this.tmp);
+    const sm = (this.sample ??= this.d.heli.terrain.makeSample());
+    this.d.heli.terrain.sample(this.tmp.x, this.tmp.z, sm);
+    const wl = Number.isNaN(sm.water) ? -Infinity : sm.water;
+    const water = wl > sm.h + 0.3 || sm.h < Config.terrain.seaLevel + 0.2;
+    const gy = Math.max(sm.h, wl);
+    h.forwardVector(this.tmp2);
+    const fl = Math.hypot(this.tmp2.x, this.tmp2.z) || 1;
+    const dirX = this.tmp2.x / fl, dirZ = this.tmp2.z / fl;
+    const w = new AircraftWreck(() => this.d.crashFx?.() ?? null);
+    const at = new THREE.Vector3(this.tmp.x, Math.max(gy, Config.terrain.seaLevel), this.tmp.z);
+    w.start({ at, dirX, dirZ, length: 10, speed: impact * 3, water, model: h.model.root, debrisParent: null, burn: water ? 8 : 32 });
+    this.wrecks.set(h, { w, t: water ? 12 : 40 });
+    h.knockOver(dirX, dirZ, impact);
+    if (this.pilot === h) {
+      this.pilot = null;
+      h.occupied = false;
+      this.d.helicopterHud.hide();
+      this.audio.stop();
+      this.d.player.setInVehicle(false);
+      ejectPoint(at, dirX, dirZ, (x, z) => this.d.heli.terrain.heightAt(x, z), this.tmp, this.ejectVel);
+      this.d.player.teleportTo(this.tmp);
+      this.d.player.vel.copy(this.ejectVel);
+      this.d.orbit.setTarget(this.d.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance);
+    }
+    this.d.toast?.(water ? '💥 হেলিকপ্টার পানিতে আছড়ে পড়ে বিস্ফোরিত! পাইলট ছিটকে বেরিয়ে এসেছেন' : '💥 হেলিকপ্টার বিধ্বস্ত! আগুন লেগে গেছে, পাইলট ছিটকে বেরিয়ে এসেছেন', 4200);
+  }
+
+  private updateWrecks(dt: number): void {
+    for (const h of this.helis) if (h.crashImpact > 0 && !h.wrecked) this.crash(h);
+    for (const [h, r] of this.wrecks) {
+      h.getWorldPosition(this.tmp);
+      r.w.moveTo(this.tmp.x, this.tmp.y - 0.8, this.tmp.z);
+      r.w.update(dt);
+      r.t -= dt;
+      if (r.t <= 0 || !this.helis.includes(h)) {
+        r.w.clear();
+        this.wrecks.delete(h);
+        h.wrecked = false;
+        h.crashImpact = 0;
+        if (this.helis.includes(h)) h.reset();
+      }
+    }
+  }
 
   spawn(world: THREE.Vector3, yaw: number): Helicopter {
     const h = new Helicopter(this.d.heli, world, yaw);
@@ -210,6 +273,7 @@ export class HelicopterManager {
   /** Every frame. `focus` = world position of the camera (decides which helicopters are simulated). */
   update(dt: number, alpha: number, focus: THREE.Vector3): void {
     this.tickAnim(dt);
+    this.updateWrecks(dt);
     for (const h of this.helis) {
       h.getWorldPosition(this.tmp);
       const dist = Math.hypot(this.tmp.x - focus.x, this.tmp.z - focus.z);
@@ -249,6 +313,7 @@ export class HelicopterManager {
     let best: { heli: Helicopter; dist: number } | null = null;
     let bd = maxDist;
     for (const h of this.helis) {
+      if (h.wrecked) continue;
       h.getWorldPosition(this.tmp);
       const dd = Math.hypot(this.tmp.x - this.tmp2.x, this.tmp.z - this.tmp2.z);
       if (dd < bd && Math.abs(this.tmp.y - this.tmp2.y) < 5) {

@@ -30,6 +30,7 @@ import { LakeTree } from '../vegetation/LakeTree';
 import { PolicePursuitManager } from '../people/PolicePursuitManager';
 import { HelicopterBombs } from '../combat/HelicopterBombs';
 import { Explosions } from '../combat/Explosions';
+import type { CrashFx } from '../combat/AircraftWreck';
 import { TankCannon } from '../combat/TankCannon';
 import { TreeDestruction } from '../vegetation/TreeDestruction';
 import { setTreeShadows, updateTreeLod } from '../vegetation/TreeChunkBuilder';
@@ -366,6 +367,17 @@ export class Engine {
   private playerJet!: PlayerJet;
   /** The passenger jet the player can fly (Roktim 2026-12-07: "biman chalano jabe"). */
   private playerPlane!: PlayerJet;
+  /** Explosion / fire / smoke / debris for crashing aircraft (jets, the passenger jet, helicopters). */
+  private crashFxObj: CrashFx | null = null;
+  private crashFx(): CrashFx | null {
+    if (!this.explosions) return null;
+    return (this.crashFxObj ??= {
+      explode: (at, r, p) => this.explosions.explode(at, r, p, true),
+      fire: (at) => this.explosions.fire(at),
+      smoke: (at, k) => this.explosions.smoke(at, k),
+      debris: (o, v, sp) => this.explosions.spawnPiece(o, v, sp, 25),
+    });
+  }
   private get anyJetRiding(): boolean { return this.playerJet.riding || this.playerPlane.riding; }
   private ridePrompt!: RidePrompt;
   private vehicleIds = new WeakMap<object, number>();
@@ -740,6 +752,7 @@ export class Engine {
       canBoard: () => this.player.active && !this.player.inVehicle && !this.cameraController.isFreeFly && !this.vehicles.driver && !this.helis.pilot && !this.boats.skipper && !this.trainRider.riding && !this.planeRider.riding && !this.playerPlane?.riding,
       prompt: (text) => this.ridePrompt.set(text),
       toast: (text, ms) => this.toast.show(text, ms ?? 3000),
+      crashFx: () => this.crashFx(),
       onRide: (on) => (on ? this.orbit.setTarget(this.player, 38, 14, 170) : this.orbit.setTarget(this.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance)),
     });
     this.playerPlane = new PlayerJet({
@@ -754,6 +767,7 @@ export class Engine {
       canBoard: () => this.player.active && !this.player.inVehicle && !this.cameraController.isFreeFly && !this.vehicles.driver && !this.helis.pilot && !this.boats.skipper && !this.trainRider.riding && !this.planeRider.riding && !this.playerJet.riding,
       prompt: (text) => this.ridePrompt.set(text),
       toast: (text, ms) => this.toast.show(text, ms ?? 3000),
+      crashFx: () => this.crashFx(),
       onRide: (on) => (on ? this.orbit.setTarget(this.player, 75, 30, 260) : this.orbit.setTarget(this.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance)),
     });
     this.hud.setLocked(this.input.gameplayActive);
@@ -875,6 +889,8 @@ export class Engine {
       vehicles: this.vehicles,
       helicopterHud: new HelicopterHUD(container),
       project: this.project,
+      crashFx: () => this.crashFx(),
+      toast: (text, ms) => this.toast.show(text, ms ?? 3000),
     });
 
     bootMark('helicopter');

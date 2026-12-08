@@ -3,6 +3,7 @@ import type { TerrainGenerator } from '../terrain';
 import type { AirplaneManager } from './AirplaneManager';
 import { createAirplaneModel, type AirplaneModel } from './AirplaneModel';
 import { AIRLINER, JET, JetFlight, type JetControls } from './JetFlight';
+import { AircraftWreck, ejectPoint, type CrashFx } from '../combat/AircraftWreck';
 
 /** What the jet needs from the game (kept small so the class has no dependency on the Engine). */
 export interface PlayerJetDeps {
@@ -18,7 +19,11 @@ export interface PlayerJetDeps {
     carryTo(world: THREE.Vector3): void;
     teleportTo(world: THREE.Vector3): void;
     getWorldPosition(out: THREE.Vector3): THREE.Vector3;
+    /** The body's velocity (m/s): the pilot thrown out of a crashing jet gets a push. */
+    readonly vel?: THREE.Vector3;
   };
+  /** Explosions / fire / smoke for a crash (null = no effects yet). */
+  crashFx?: () => CrashFx | null;
   /** The orbit camera: the jet turns its yaw so the camera swings round behind the jet. */
   orbit: { yaw: number; elevation: number };
   /** True when the player may climb in right now (on foot, not in free-fly, not in a vehicle). */
@@ -74,9 +79,13 @@ export class PlayerJet {
   /** The passenger jet (heavier, slower, no afterburner). */
   private readonly big: boolean;
   private readonly airportId: string;
+  /** The burning wreck after a crash; the jet is brought back to its stand when it has burnt out. */
+  private readonly wreck: AircraftWreck;
+  private wreckT = 0;
 
   constructor(private d: PlayerJetDeps) {
     this.big = d.kind === 'airliner';
+    this.wreck = new AircraftWreck(() => d.crashFx?.() ?? null);
     this.fl = new JetFlight((x, z) => this.ground(x, z), (x, z) => this.isWater(x, z), this.big ? AIRLINER : JET);
     this.model = createAirplaneModel(this.big ? 'airliner' : 'fighter');
     d.root.add(this.model.group);
@@ -90,6 +99,8 @@ export class PlayerJet {
 
   private resetToHome(): void {
     const s = this.st;
+    this.wreck.clear();
+    this.wreckT = 0;
     s.x = this.home.x; s.y = this.home.y; s.z = this.home.z; s.heading = this.home.heading;
     s.pitch = 0; s.roll = 0; s.speed = 0; s.throttle = 0; s.sink = 0; s.vy = 0; s.gear = true; s.ab = false; s.onGround = true; s.stall = false; s.crashT = 0;
     this.parked = true;
@@ -187,6 +198,13 @@ export class PlayerJet {
   update(dt: number): void {
     dt = Math.min(dt, 0.05);
     const s = this.st;
+    if (this.wreckT > 0) {
+      // the wreck burns where it fell; afterwards the jet is brought back to its stand
+      this.wreck.update(dt);
+      this.wreckT -= dt;
+      if (this.water && this.wreckT > 7) { s.y -= dt * 1.2; this.apply(); } // sinks
+      if (this.wreckT <= 0) this.resetToHome();
+    }
     if (!this.riding) {
       // the parked jet: a hint when the player stands next to it
       const hint = this.d.canBoard() && this.near();
@@ -194,12 +212,6 @@ export class PlayerJet {
       return;
     }
     this.boardedT += dt;
-    if (s.crashT > 0) {
-      s.crashT -= dt;
-      if (s.crashT <= 0) this.afterCrash();
-      this.d.player.carryTo(this.tmp.set(s.x, s.y + 3, s.z));
-      return;
-    }
     this.control(dt);
     this.apply();
     this.d.player.carryTo(this.tmp.set(s.x, s.y + 3, s.z));
@@ -223,24 +235,57 @@ export class PlayerJet {
       throttleUp: up || (ground && k('KeyW')), throttleDown: down || (ground && !rotate && k('KeyS')), afterburner: !this.big && up && s.throttle >= 1, brake: k('KeyB') || (ground && !rotate && k('KeyS')),
       pitch: ground ? (rotate && k('KeyS') ? 1 : 0) : (k('KeyS') ? 1 : 0) - (k('KeyW') ? 1 : 0), roll: (k('KeyD') ? 1 : 0) - (k('KeyA') ? 1 : 0), yaw: (k('KeyE') ? 1 : 0) - (k('KeyQ') ? 1 : 0),
     };
+    this.hitSpeed = Math.hypot(s.speed, s.vy);
     const ev = this.fl.step(dt, c);
     if (ev?.type === 'landed') this.d.toast('নিরাপদে নামলেন', 1400);
-    else if (ev?.type === 'crash') {
-      this.model.group.visible = false;
-      this.d.toast(ev.reason === 'water' ? (this.big ? 'পানিতে পড়ে বিমান ধ্বংস' : 'সাগরে পড়ে জেট ধ্বংস') : ev.reason === 'gear' ? 'গিয়ার ছাড়া নামার চেষ্টা: ধ্বংস' : 'শক্ত ল্যান্ডিং: ধ্বংস', 3200);
-    }
+    else if (ev?.type === 'crash') this.crash(ev.reason);
   }
 
-  private afterCrash(): void {
-    // the pilot is rescued: put back on foot at the hardstand, the jet is back on its stand
+  private water = false;
+  private hitSpeed = 0;
+  private readonly ejectVel = new THREE.Vector3();
+
+  /**
+   * CRASH (Roktim 2026-12-08: "bust hoye jabe, player beriye jabe, agun dhore jabe"): the jet no longer just vanishes and freezes the camera.
+   * It blows up where it hit, the wreck lies there blackened and burning, the pilot is thrown out of the cockpit (alive, on foot, next to the fire),
+   * and after the fire is out the jet is back on its stand at the airport.
+   */
+  private crash(reason: 'water' | 'gear' | 'hard'): void {
+    const s = this.st;
+    this.water = reason === 'water';
+    const dirX = Math.cos(s.heading), dirZ = Math.sin(s.heading);
+    // the speed at the moment of impact (JetFlight already zeroed it): from the sink rate + forward speed of the last frame
+    const impact = Math.max(this.hitSpeed, 40);
+    // the wreck: nose dug in, one wing down, a little under the ground, gear torn off
+    const g = this.ground(s.x, s.z);
+    s.y = g - (this.water ? 0.8 : 0.6);
+    s.pitch = -0.12 - Math.random() * 0.12;
+    s.roll = (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.4);
+    s.gear = false;
+    this.apply();
+    this.model.group.visible = true;
+    this.wreck.start({
+      at: this.tmp.set(s.x, g, s.z).clone(), dirX, dirZ, length: this.big ? 38 : 15, speed: impact, water: this.water,
+      model: this.model.group, debrisParent: this.d.root, burn: this.water ? 10 : this.big ? 50 : 35,
+    });
+    this.wreckT = this.water ? 12 : this.big ? 55 : 40;
+    // the pilot is thrown out (alive)
     this.riding = false;
+    this.parked = false;
     this.d.player.setInVehicle(false);
-    this.resetToHome();
-    this.tmp.set(this.home.x + Math.sin(this.home.heading) * 4.5, this.home.y + 1.4, this.home.z - Math.cos(this.home.heading) * 4.5);
+    ejectPoint(this.tmp.set(s.x, g, s.z), dirX, dirZ, (x, z) => this.d.terrain.heightAt(x, z), this.tmp, this.ejectVel, this.big ? 24 : 10);
     this.d.player.teleportTo(this.tmp);
+    this.d.player.vel?.copy(this.ejectVel);
     this.d.onRide(false);
     this.hud.hide();
     this.audio.stop();
+    this.d.prompt('');
+    this.d.toast(
+      this.water
+        ? (this.big ? '💥 বিমান পানিতে আছড়ে পড়ে বিস্ফোরিত! পাইলট ছিটকে বেরিয়ে এসেছেন' : '💥 জেট সাগরে আছড়ে পড়ে বিস্ফোরিত! পাইলট ছিটকে বেরিয়ে এসেছেন')
+        : (reason === 'gear' ? '💥 চাকা ছাড়া নামতে গিয়ে বিধ্বস্ত! আগুন লেগে গেছে, পাইলট ছিটকে বেরিয়ে এসেছেন' : '💥 মাটিতে আছড়ে পড়ে বিস্ফোরণ! আগুন লেগে গেছে, পাইলট ছিটকে বেরিয়ে এসেছেন'),
+      4200,
+    );
   }
 
   setMuted(m: boolean): void {
