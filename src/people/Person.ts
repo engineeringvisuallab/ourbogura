@@ -17,6 +17,7 @@ export type PersonTask =
   | 'work' // farm work in a crop field (the pose + the movement come from FarmCrew through PeopleManager.workHook)
   | 'flee' // running away (a vehicle came too close / was thrown out of a car / gunfire)
   | 'attack' // armed: walks towards the player and shoots
+  | 'engage' // POLICE / ARMY: goes after an armed criminal (`foe`) and shoots at him
   | 'retake' // the owner of a car the player took by force: runs after it, tugs at the door, shoots when the player drives off (harmless), climbs back in when it is empty
   | 'guard' // ARMY / POLICE: standing at a post, facing `post.heading`
   | 'patrol' // ARMY / POLICE: walking round the points of `post.route` with short stops
@@ -38,6 +39,8 @@ export class Person {
   speed = 0;
   mode: PersonMode = 'idle';
   task: PersonTask = 'idle';
+  /** POLICE / ARMY: the armed criminal this one is fighting (task 'engage'). */
+  foe: Person | null = null;
   /** A farm worker (or tractor driver): not counted as a passer-by, so the street crowd stays as big. */
   worker = false;
   /** The vehicle this person is driving (null while on foot). */

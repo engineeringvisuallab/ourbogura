@@ -9,6 +9,7 @@ import { FLY, FOOT_W, OSM_TILE, crossingNear, flyAt, flyBeside, flyLift, footInn
 import { ensureRoadLift, overpassRaise } from './RoadLift';
 import { boguraCharSand, boguraWaterAt, makeWaterHit } from './water/BoguraWater';
 import { Config } from '../core/Config';
+import { Q } from '../core/Quality';
 
 /**
  * OUR BOGURA light road layer (main thread): the OSM roads of the district as flat ribbons draped on the ground, one merged mesh per 5 km tile,
@@ -78,8 +79,8 @@ const SAT_HEDGE2 = col(0x2f6526);
 const SAT_TILE = col(0xd8b48c);
 const SAT_BLACK = col(0x202226);
 const SAT_BOWL = col(0xbcbcb6); // overpass approach: concrete strip between the asphalt and the wall
-const EARTH = col(0xa58a68); // (lighter: the earth texture darkens the ruts)
-const EARTH_EDGE = col(0x8f7a5e);
+const EARTH = col(0xd6d0c2); // (lighter: the earth texture darkens the ruts)
+const EARTH_EDGE = col(0xbfb8a6);
 
 /** A small unnamed village road out of town that is an earth (kacha) track: on a char always, elsewhere ~1 in 3 (hash of its first point). */
 function isKacha(L: OsmLine): boolean {
@@ -270,6 +271,62 @@ function brickTexture(): THREE.CanvasTexture {
   return t;
 }
 
+/**
+ * PHONE PERF: which points of a draped line (x, y, z ...) a solid ribbon needs. A point is skipped when it lies within 2.5 cm (sideways and in height)
+ * of the straight piece between the last kept point and the next one; the ends, the bends and the slope changes stay. Runs are capped at 160 m.
+ */
+function keepMask(pts: number[]): Uint8Array {
+  const n = pts.length / 3, keep = new Uint8Array(n);
+  keep[0] = 1;
+  keep[n - 1] = 1;
+  const TOL = 0.025;
+  let a = 0;
+  for (let e = 2; e < n; e++) {
+    const ax = pts[a * 3], ay = pts[a * 3 + 1], az = pts[a * 3 + 2];
+    const ex = pts[e * 3], ey = pts[e * 3 + 1], ez = pts[e * 3 + 2];
+    const dx = ex - ax, dz = ez - az, len = Math.hypot(dx, dz);
+    let ok = len <= 160 && len > 1e-6;
+    for (let k = a + 1; ok && k < e; k++) {
+      const px = pts[k * 3] - ax, pz = pts[k * 3 + 2] - az;
+      const t = (px * dx + pz * dz) / (len * len);
+      if (t <= 0 || t >= 1) { ok = false; break; } // turns back: keep
+      if (Math.abs(px * dz - pz * dx) / len > TOL) ok = false;
+      else if (Math.abs(pts[k * 3 + 1] - (ay + (ey - ay) * t)) > TOL) ok = false;
+    }
+    if (!ok) { keep[e - 1] = 1; a = e - 1; }
+  }
+  return keep;
+}
+
+/**
+ * PHONE PERF: the tile geometry (one mesh for a 5 km tile) is cut into square cells of `cell` m by triangle; the cells share the vertex buffers
+ * (no copy on the GPU), only the index list is split, so a cell behind the camera or out of view is not drawn (frustum culling per cell).
+ */
+function splitCells(g: THREE.BufferGeometry, cell: number): THREE.BufferGeometry[] {
+  const idx = g.index;
+  if (!idx || cell <= 0) return [g];
+  const pos = g.getAttribute('position') as THREE.BufferAttribute;
+  const lists = new Map<string, number[]>();
+  const ia = idx.array;
+  for (let t = 0; t < ia.length; t += 3) {
+    const v = ia[t];
+    const key = `${Math.floor(pos.getX(v) / cell)}_${Math.floor(pos.getZ(v) / cell)}`;
+    let l = lists.get(key);
+    if (!l) lists.set(key, (l = []));
+    l.push(ia[t], ia[t + 1], ia[t + 2]);
+  }
+  if (lists.size <= 1) return [g];
+  const out: THREE.BufferGeometry[] = [];
+  for (const l of lists.values()) {
+    const c = new THREE.BufferGeometry();
+    for (const name of Object.keys(g.attributes)) c.setAttribute(name, g.getAttribute(name));
+    c.setIndex(l);
+    c.computeBoundingSphere();
+    out.push(c);
+  }
+  return out;
+}
+
 class Builder {
   p: number[] = [];
   c: number[] = [];
@@ -281,7 +338,11 @@ class Builder {
     if (n < 2) return;
     let along = 0;
     let prevL = -1, prevR = -1;
+    // PHONE PERF (2026-12-08): the line is resampled every 8 m to drape it on the ground, but Bogura is flat and most roads are straight, so most of
+    // those points lie on the straight line between their neighbours. A solid (not dashed) ribbon skips them: the same shape within 2-3 cm, 3-6x fewer triangles.
+    const keep = dash <= 0 && n > 2 ? keepMask(pts) : null;
     for (let k = 0; k < n; k++) {
+      if (k > 0 && keep && !keep[k]) { along += Math.hypot(pts[k * 3] - pts[k * 3 - 3], pts[k * 3 + 2] - pts[k * 3 - 1]); continue; }
       const x = pts[k * 3], y = pts[k * 3 + 1] + dy, z = pts[k * 3 + 2];
       const a = Math.max(0, k - 1), b = Math.min(n - 1, k + 1);
       let tx = pts[b * 3] - pts[a * 3], tz = pts[b * 3 + 2] - pts[a * 3 + 2];
@@ -311,6 +372,19 @@ class Builder {
       this.uv.push(q[0] / 6 + q[1] / 6, q[2] / 6);
     }
     this.i.push(L, L + 1, L + 2, L, L + 2, L + 3, L, L + 2, L + 1, L, L + 3, L + 2); // both faces
+  }
+  /** One single-sided quad a b c d, wound so that it is seen from the side the direction (fx, fy, fz) points to (normal up, like quad). */
+  quadFacing(a: number[], b: number[], c: number[], d: number[], color: THREE.Color, fx: number, fy: number, fz: number): void {
+    const L = this.p.length / 3;
+    for (const q of [a, b, c, d]) {
+      this.p.push(q[0], q[1], q[2]);
+      this.c.push(color.r, color.g, color.b);
+      this.uv.push(q[0] / 6 + q[1] / 6, q[2] / 6);
+    }
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    const dot = (uy * vz - uz * vy) * fx + (uz * vx - ux * vz) * fy + (ux * vy - uy * vx) * fz;
+    if (dot >= 0) this.i.push(L, L + 1, L + 2, L, L + 2, L + 3);
+    else this.i.push(L, L + 2, L + 1, L, L + 3, L + 2);
   }
   /** One single-sided quad (structures: lit by computed normals). */
   quad1(a: number[], b: number[], c: number[], d: number[], color: THREE.Color): void {
@@ -528,7 +602,15 @@ export class OsmRoadLayer {
     for (const L of lines) for (const part of outsideAreas(L.p)) this.line(b, L, part, bb, pr);
     this.drawWaterBridges(b, pr, wbs);
     if (Math.floor(SATMATHA.x / OSM_TILE) === t.i && Math.floor(SATMATHA.z / OSM_TILE) === t.j) this.satmatha(pr);
-    const mesh = new THREE.Mesh(b.geometry(), this.mat);
+    const cells = splitCells(b.geometry(), Q.roadCell);
+    const mesh = new THREE.Mesh(cells[0], this.mat);
+    for (let k = 1; k < cells.length; k++) {
+      const cm = new THREE.Mesh(cells[k], this.mat);
+      cm.name = 'road-cell';
+      cm.receiveShadow = true;
+      cm.matrixAutoUpdate = false;
+      mesh.add(cm);
+    }
     this.addProps(mesh, pr);
     const body = this.colliders(pr);
     if (eb.i.length) {
@@ -1431,13 +1513,40 @@ export class OsmRoadLayer {
     const k0 = L ? footInner(L) : hw + 0.05, k1 = k0 + FOOT_W;
     const P = (x: number, z: number, m: number, up: number): number[] => { const X = x + nx * m, Z = z + nz * m; return [X, this.ground(X, Z) + LIFT + up, Z]; };
     const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
-    for (let s = 0; s < n; s++) {
-      const x0 = ax + ((bx - ax) * s) / n, z0 = az + ((bz - az) * s) / n, x1 = ax + ((bx - ax) * (s + 1)) / n, z1 = az + ((bz - az) * (s + 1)) / n;
+    // PHONE PERF (2026-12-08): the 2 m pieces of a run (no side street in between) whose ground stays on a straight slope (within 2 cm) are
+    // drawn as ONE piece, and each face is drawn only from the side it is seen from (top: from above, kerb face: from the road). Same footpath,
+    // about 8x fewer triangles (the footpaths were ~3 M of the ~7 M triangles on a phone).
+    const km = (k0 + k1) / 2;
+    const X = (s: number): number => ax + ((bx - ax) * s) / n, Z = (s: number): number => az + ((bz - az) * s) / n;
+    const gIn: number[] = [], gOut: number[] = [];
+    for (let s = 0; s <= n; s++) { gIn.push(this.ground(X(s) + nx * k0, Z(s) + nz * k0)); gOut.push(this.ground(X(s) + nx * k1, Z(s) + nz * k1)); }
+    const straight = (a: number, e: number): boolean => {
+      for (let s = a + 1; s < e; s++) {
+        const u = (s - a) / (e - a);
+        if (Math.abs(gIn[s] - (gIn[a] + (gIn[e] - gIn[a]) * u)) > 0.02 || Math.abs(gOut[s] - (gOut[a] + (gOut[e] - gOut[a]) * u)) > 0.02) return false;
+      }
+      return true;
+    };
+    const piece = (a: number, e: number): void => {
+      const x0 = X(a), z0 = Z(a), x1 = X(e), z1 = Z(e);
+      const Pi = (x: number, z: number, g: number, up: number): number[] => [x + nx * k0, g + LIFT + up, z + nz * k0];
+      const Po = (x: number, z: number, g: number, up: number): number[] => [x + nx * k1, g + LIFT + up, z + nz * k1];
+      b.quadFacing(Pi(x0, z0, gIn[a], 0), Pi(x1, z1, gIn[e], 0), Pi(x1, z1, gIn[e], 0.18), Pi(x0, z0, gIn[a], 0.18), KERB_FACE, -nx, 0, -nz);
+      b.quadFacing(Pi(x0, z0, gIn[a], 0.18), Pi(x1, z1, gIn[e], 0.18), Po(x1, z1, gOut[e], 0.18), Po(x0, z0, gOut[a], 0.18), FOOTPATH, 0, 1, 0);
+    };
+    void P;
+    let run = -1;
+    for (let s = 0; s <= n; s++) {
       // no footpath across the mouth of a side street: the middle of the strip lies on another road's asphalt (or a junction pad)
-      const km = (k0 + k1) / 2;
-      if (this.net?.onAsphalt((x0 + x1) / 2 + nx * km, (z0 + z1) / 2 + nz * km, 0.2)) continue;
-      b.quad(P(x0, z0, k0, 0), P(x1, z1, k0, 0), P(x1, z1, k0, 0.18), P(x0, z0, k0, 0.18), KERB_FACE);
-      b.quad(P(x0, z0, k0, 0.18), P(x1, z1, k0, 0.18), P(x1, z1, k1, 0.18), P(x0, z0, k1, 0.18), FOOTPATH);
+      const skip = s === n || !!this.net?.onAsphalt((X(s) + X(s + 1)) / 2 + nx * km, (Z(s) + Z(s + 1)) / 2 + nz * km, 0.2);
+      if (!skip) { if (run < 0) run = s; continue; }
+      if (run >= 0) {
+        // the run [run, s): pieces from point run to point s, joined while the ground stays straight
+        let a = run;
+        for (let e = a + 2; e <= s; e++) if (!straight(a, e)) { piece(a, e - 1); a = e - 1; }
+        piece(a, s);
+        run = -1;
+      }
     }
   }
 

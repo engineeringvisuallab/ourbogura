@@ -221,11 +221,15 @@ export class PersonModel {
   private gun: THREE.Group | null = null;
   private aiming = false;
   private aimer = new AimController();
-  /** 0 = back, 1 = face down, 2 = on the side: how this person falls when shot. */
+  /** 0 = back, 1 = face down, 2 / 3 = on the one / other side: how this person falls when shot. */
   private deathStyle = 0;
   private flinch = 0;
   private lod: 0 | 1 = 0;
   private fall = 0; // 0 = standing ... 1 = lying on the ground
+  /** REAL DEATH (2026-12-08): seconds since the shot, the knee-buckle amount, the fall speed (headshot = drops at once) and the side twist. */
+  private deadT = -1;
+  private deadFast = false;
+  private deadTwist = 0;
   private work: WorkPose | null = null;
   private workT = Math.random() * 6;
   private fallTarget = 0;
@@ -339,8 +343,29 @@ export class PersonModel {
   setDead(dead: boolean, style = 0): void {
     this.fallTarget = dead ? 1 : 0;
     this.deathStyle = style;
-    if (dead) this.aiming = false;
+    if (dead) {
+      this.aiming = false;
+      if (this.fall === 0) { this.deadT = 0; this.deadTwist = (Math.random() - 0.5) * 0.5; }
+    } else {
+      this.deadT = -1;
+      this.deadFast = false;
+    }
     closeEyes(this.rig, dead);
+  }
+
+  /**
+   * REAL DEATH (2026-12-08): killed by a bullet travelling along world (dx, dz): the body falls the way the bullet pushes it (shot from the
+   * front = on the back, from behind = face down, from a side = on the other side). A headshot drops the person at once (no stagger).
+   */
+  setDeadFrom(dx: number, dz: number, head: boolean): void {
+    const h = this.root.rotation.y;
+    const fwd = dx * Math.sin(h) + dz * Math.cos(h); // along the person's facing (+ = the bullet pushes him forward)
+    const side = dx * Math.cos(h) - dz * Math.sin(h); // along his local +x
+    let style: number;
+    if (Math.abs(fwd) >= Math.abs(side) * 0.8) style = fwd > 0 ? 1 : 0;
+    else style = side > 0 ? 3 : 2;
+    this.deadFast = head;
+    this.setDead(true, style);
   }
 
   get isSeated(): boolean {
@@ -433,12 +458,48 @@ export class PersonModel {
 
   update(dt: number, speed: number, mode: PersonMode): void {
     if (this.seated) return;
-    if (this.fall !== this.fallTarget) {
+    if (this.deadT >= 0 && this.fallTarget === 1) {
+      // REAL DEATH: a short stagger (knees give way, the body sags), then the body tips over faster and faster like a falling
+      // weight (gravity), hits the ground with a small bounce and settles. A headshot skips the stagger.
+      this.deadT += dt;
+      const t = this.deadT;
+      const buckleT = this.deadFast ? 0.04 : 0.2;
+      const dropT = this.deadFast ? 0.42 : 0.55;
+      const buckle = Math.min(1, t / buckleT);
+      const u = Math.max(0, t - buckleT * 0.6) / dropT;
+      let f = Math.min(1, u * u); // accelerating fall
+      if (u >= 1) {
+        const a = u - 1; // after the impact: one damped bounce
+        f = 1 - 0.07 * Math.sin(a * 9) * Math.exp(-a * 5);
+        if (a > 1.6) { f = 1; this.deadT = -1; }
+      }
+      this.fall = f;
+      const st = this.deathStyle;
+      const sag = 0.18 * buckle * (1 - f); // the knees bend before the body goes over
+      this.pivot.rotation.x = st >= 2 ? 0 : (st === 1 ? 1 : -1) * (Math.PI / 2) * f;
+      this.pivot.rotation.z = st >= 2 ? (st === 2 ? 1 : -1) * (Math.PI / 2) * f : 0;
+      this.pivot.rotation.y = this.deadTwist * f;
+      this.pivot.position.y = 0.9 + (0.14 - 0.9) * f - sag;
+      if (this.rig.chest) {
+        const lag = Math.max(0, Math.min(1, f * 1.15 - 0.05)); // arms / head trail the body a little, then flop
+        const flop = u >= 1 ? 0.12 * Math.sin((u - 1) * 7) * Math.exp(-(u - 1) * 4) : 0;
+        this.legL.rotation.x = -0.25 * f - 0.35 * buckle * (1 - f);
+        this.legR.rotation.x = 0.1 * f - 0.2 * buckle * (1 - f);
+        this.shinL.rotation.x = 0.9 * f + 0.7 * buckle * (1 - f);
+        this.shinR.rotation.x = 0.5 * f + 0.45 * buckle * (1 - f);
+        this.armL.rotation.set(-0.5 * lag + flop, 0, -1.2 * lag);
+        this.armR.rotation.set(-0.2 * lag - flop, 0, 1.0 * lag);
+        this.foreL.rotation.x = -0.4 * lag;
+        this.foreR.rotation.x = -0.3 * lag;
+        this.rig.head!.rotation.set((st === 1 ? -0.4 : 0.35) * lag + flop, 0.3 * lag, 0.2 * lag);
+      }
+    } else if (this.fall !== this.fallTarget) {
       this.fall += Math.sign(this.fallTarget - this.fall) * Math.min(Math.abs(this.fallTarget - this.fall), dt * 3);
       const f = this.fall;
       const st = this.deathStyle;
-      this.pivot.rotation.x = st === 2 ? 0 : (st === 1 ? 1 : -1) * (Math.PI / 2) * f; // back / face down
-      this.pivot.rotation.z = st === 2 ? (Math.PI / 2) * f : 0; // on the side
+      this.pivot.rotation.x = st >= 2 ? 0 : (st === 1 ? 1 : -1) * (Math.PI / 2) * f; // back / face down
+      this.pivot.rotation.z = st >= 2 ? (st === 2 ? 1 : -1) * (Math.PI / 2) * f : 0; // on the side
+      if (f === 0) this.pivot.rotation.y = 0;
       this.pivot.position.y = 0.9 + (0.14 - 0.9) * f;
       if (this.rig.chest) {
         // the knees buckle, the arms fly out, the head lolls

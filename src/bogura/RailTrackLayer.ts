@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { Soup } from '../park/CentralParkLayer';
-import { RAIL_LINES, RAIL_STATIONS } from './BoguraRailData';
+import { RAIL_LINES } from './BoguraRailData';
+import { stationList } from './RailRoute';
+import { buildStation } from './railkit/rail';
+import { flattenByMaterial } from './Flatten';
 
 /**
  * OUR BOGURA railway (visual): the OSM rail lines (BoguraRailData.ts) as a track on a low embankment: earth slopes, a ballast bed with sleepers
@@ -18,7 +21,8 @@ const GAUGE = [1.0, 1.676, 1.676];
 const col = (hex: number): THREE.Color => new THREE.Color(hex);
 const EARTH = col(0x8a7454);
 const STEEL = col(0x6b6a68);
-const STEEL_TOP = col(0xb9b8b2);
+const STEEL_TOP = col(0xd2d1cb);
+const SLEEPER = col(0x9f9a90);
 const PIER = col(0xa9a397);
 const GIRDER = col(0x55606a);
 
@@ -83,6 +87,7 @@ export class RailTrackLayer {
   private readonly soupMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private readonly tracks: (Track | null)[] = RAIL_LINES.map(() => null);
   private readonly pieces: Piece[] = [];
+  private readonly stationGeos: THREE.BufferGeometry[] = [];
   private readonly stations: { x: number; z: number; name: string; objs: THREE.Object3D[] | null }[];
 
   constructor(private readonly root: THREE.Object3D, private readonly ground: (x: number, z: number) => number) {
@@ -103,14 +108,8 @@ export class RailTrackLayer {
         }
       }
     });
-    // one station per name (OSM has doubles a few metres apart)
-    const seen: { x: number; z: number }[] = [];
-    this.stations = [];
-    for (const s of RAIL_STATIONS) {
-      if (seen.some((q) => Math.hypot(q.x - s.x, q.z - s.z) < 150)) continue;
-      seen.push(s);
-      this.stations.push({ x: s.x, z: s.z, name: s.name, objs: null });
-    }
+    // one station per place, with its proper English + Bangla name (RailRoute.stationList)
+    this.stations = stationList().map((q) => ({ x: q.x, z: q.z, name: q.bn ? `${q.en}  ${q.bn}` : q.en, objs: null }));
   }
 
   /** Resamples line li and levels its profile (fills river dips -> bridges). */
@@ -173,7 +172,17 @@ export class RailTrackLayer {
   private drop(objs: THREE.Object3D[], done: () => void): void {
     for (const o of objs) {
       this.group.remove(o);
-      if (o instanceof THREE.Mesh) {
+      if (!(o instanceof THREE.Mesh)) {
+        // a rail-kit station: merged geometries are ours, the kit's materials are shared and stay
+        o.traverse((q) => {
+          if (!(q instanceof THREE.Mesh)) return;
+          q.geometry.dispose();
+          const i = this.stationGeos.indexOf(q.geometry);
+          if (i >= 0) this.stationGeos.splice(i, 1);
+        });
+        continue;
+      }
+      {
         o.geometry.dispose();
         if (o.material !== this.bedMat && o.material !== this.soupMat) {
           const m = o.material as THREE.MeshLambertMaterial;
@@ -232,7 +241,11 @@ export class RailTrackLayer {
         const px = t.x[k - 1], pz = t.z[k - 1], py = t.y[k - 1];
         for (const off of rails) {
           const q0 = [px + nx * off, py, pz + nz * off], q1 = [x + nx * off, y, z + nz * off];
-          const w = 0.036, h = 0.17;
+          const w = 0.045, h = 0.17;
+          // rail foot (wide flange on the sleepers)
+          const f0 = soup.vert(q0[0] + nx * 0.075, q0[1] + 0.02, q0[2] + nz * 0.075, STEEL), f1 = soup.vert(q1[0] + nx * 0.075, q1[1] + 0.02, q1[2] + nz * 0.075, STEEL);
+          const f2 = soup.vert(q1[0] - nx * 0.075, q1[1] + 0.02, q1[2] - nz * 0.075, STEEL), f3 = soup.vert(q0[0] - nx * 0.075, q0[1] + 0.02, q0[2] - nz * 0.075, STEEL);
+          soup.tri(f0, f1, f2); soup.tri(f0, f2, f3);
           const v0 = soup.vert(q0[0] + nx * w, q0[1] + h, q0[2] + nz * w, STEEL_TOP), v1 = soup.vert(q1[0] + nx * w, q1[1] + h, q1[2] + nz * w, STEEL_TOP);
           const v2 = soup.vert(q1[0] - nx * w, q1[1] + h, q1[2] - nz * w, STEEL_TOP), v3 = soup.vert(q0[0] - nx * w, q0[1] + h, q0[2] - nz * w, STEEL_TOP);
           soup.tri(v0, v1, v2); soup.tri(v0, v2, v3);
@@ -241,6 +254,15 @@ export class RailTrackLayer {
             const a2 = soup.vert(q1[0] + nx * w * sg, q1[1] + h, q1[2] + nz * w * sg, STEEL), a3 = soup.vert(q0[0] + nx * w * sg, q0[1] + h, q0[2] + nz * w * sg, STEEL);
             soup.tri(a0, a1, a2); soup.tri(a0, a2, a3);
           }
+        }
+      }
+      // concrete sleepers (raised blocks, 0.65 m apart) between this sample and the previous one
+      if (k > s0 && !high) {
+        const px0 = t.x[k - 1], pz0 = t.z[k - 1], py0 = t.y[k - 1];
+        const yawS = Math.atan2(dx, dz), sw = (t.g === 0 ? 1.0 : 1.35);
+        for (let q = 0; q < STEP / 0.65 - 0.5; q++) {
+          const f = (q + 0.5) * 0.65 / STEP;
+          soup.box(px0 + (x - px0) * f, py0 + (y - py0) * f + 0.0, pz0 + (z - pz0) * f, sw, 0.05, 0.12, yawS + Math.PI / 2, SLEEPER);
         }
       }
       // bridge: a pier every 3rd sample + girders on both sides
@@ -297,57 +319,64 @@ export class RailTrackLayer {
     return [bed, rest];
   }
 
-  /** Platform (120 m) beside the nearest track, a small station building and a name board. */
+  /**
+   * The station at (x, z): a design from the structures thread's rail kit (src/bogura/railkit, all code), laid along the nearest track
+   * (kit frame: tracks along x, main track at z = 0, platform on +z, y = 0 = rail top), with its English + Bangla name boards.
+   * Bogura: colonial red-brick station; the junctions: 4-track junction; Joypurhat: modern vault; the town halts: sawtooth roof; the rest: village halt.
+   */
   private buildStation(x: number, z: number, name: string): THREE.Object3D[] {
-    // nearest rail segment for the direction
-    let best = Infinity, dirX = 1, dirZ = 0, px = x, pz = z;
-    for (const L of RAIL_LINES) {
-      for (let k = 0; k + 1 < L.p.length; k++) {
-        const [ax, az] = L.p[k], [bx, bz] = L.p[k + 1];
-        const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-        if (l2 < 1e-6) continue;
-        let u = ((x - ax) * dx + (z - az) * dz) / l2;
-        u = Math.max(0, Math.min(1, u));
-        const qx = ax + dx * u, qz = az + dz * u;
-        const d = Math.hypot(qx - x, qz - z);
-        if (d < best) { best = d; const l = Math.sqrt(l2); dirX = dx / l; dirZ = dz / l; px = qx; pz = qz; }
+    // nearest sample of the nearest levelled track
+    let best = Infinity, bl = -1, bk = 0;
+    RAIL_LINES.forEach((L, li) => {
+      // cheap reject: no raw vertex within 2 km
+      if (!L.p.some((q) => Math.abs(q[0] - x) < 2000 && Math.abs(q[1] - z) < 2000)) return;
+      const t = this.track(li);
+      for (let k = 0; k < t.x.length; k++) {
+        const d = (t.x[k] - x) ** 2 + (t.z[k] - z) ** 2;
+        if (d < best) { best = d; bl = li; bk = k; }
       }
-    }
-    if (best > 300) { px = x; pz = z; }
-    const nx = -dirZ, nz = dirX;
-    const yaw = Math.atan2(dirX, dirZ);
-    const off = BED_HW + 2.6;
-    const cx = px + nx * off, cz = pz + nz * off;
-    const gy = this.ground(cx, cz);
-    const ty = this.ground(px, pz) + 0.6;
-    const s = new Soup();
-    const top = Math.max(gy, ty) + 0.4;
-    s.box(cx, (top + gy - 0.5) / 2, cz, 2.2, (top - gy + 0.5) / 2, 60, yaw, col(0xc9c3b5)); // platform
-    s.box(cx - nx * 2.15, top + 0.01, cz - nz * 2.15, 0.08, 0.02, 60, yaw, col(0xe2c21e)); // yellow edge line
-    // shelter roof on posts
-    for (const lz of [-20, -10, 0, 10, 20]) {
-      const qx = cx + dirX * lz, qz = cz + dirZ * lz;
-      s.box(qx + nx * 0.8, top + 1.6, qz + nz * 0.8, 0.08, 1.6, 0.08, yaw, col(0x5a6066));
-    }
-    s.box(cx + nx * 0.5, top + 3.3, cz + nz * 0.5, 1.8, 0.08, 22, yaw, col(0x8b2e24));
-    // station building (cream walls, red trim) behind the platform
-    const bx = cx + nx * 6.5, bz = cz + nz * 6.5;
-    const by = this.ground(bx, bz);
-    s.box(bx, by + 2, bz, 4, 2, 9, yaw, col(0xe9dfc4));
-    s.box(bx, by + 4.15, bz, 4.4, 0.15, 9.4, yaw, col(0x9a3b2c));
-    s.box(bx - nx * 4.01, by + 1.2, bz - nz * 4.01, 0.02, 1.2, 0.8, yaw, col(0x4b3a2a)); // door
+    });
+    if (bl < 0 || best > 300 * 300) return [];
+    const t = this.track(bl);
+    const a = Math.max(0, bk - 3), b = Math.min(t.x.length - 1, bk + 3);
+    let dx = t.x[b] - t.x[a], dz = t.z[b] - t.z[a];
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l; dz /= l;
+    const en = name.split('  ')[0];
+    const id = en === 'Bogura' ? 'railway-02' : en.includes('Junction') ? 'railway-03' : en === 'Joypurhat' ? 'railway-04'
+      : ['Sonatala', 'Gabtali', 'Adamdighi', 'Akkelpur', 'Kahaloo', 'Talora', 'Mohimaganj'].includes(en) ? 'railway-08' : 'railway-01';
+    const len = id === 'railway-01' ? 160 : id === 'railway-08' ? 220 : 300;
     const objs: THREE.Object3D[] = [];
-    const m = new THREE.Mesh(s.geometry(), this.soupMat);
-    m.castShadow = m.receiveShadow = true;
-    objs.push(m);
+    let st: THREE.Group;
+    try {
+      st = buildStation(id, { length: len, rails: false, train: false, gauge: GAUGE[t.g] ?? 1.676 });
+    } catch {
+      return [];
+    }
+    const ud = st.userData as { platformTop?: number; platformEdge?: number };
+    const flat = flattenByMaterial(st, this.stationGeos);
+    const railTop = t.y[bk] + 0.17;
+    flat.position.set(t.x[bk], railTop, t.z[bk]);
+    flat.rotation.y = Math.atan2(-dz, dx); // kit +x -> along the track
+    objs.push(flat);
+    // name boards (English + Bangla) on posts at both platform ends and the middle
     if (name) {
       const tex = labelTexture(name);
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(5, 0.95), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
-      board.position.set(cx + nx * 0.5, top + 4.0, cz + nz * 0.5);
-      board.rotation.y = yaw + Math.PI / 2;
-      objs.push(board);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+      const pe = (ud.platformEdge ?? 1.7) + 2.2, top = (ud.platformTop ?? 0.84) + 2.6;
+      const nx = -dz, nz = dx; // kit +z in world
+      for (const f of [-0.42, 0.42]) {
+        const bx = t.x[bk] + dx * len * f + nx * pe, bz = t.z[bk] + dz * len * f + nz * pe;
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.15), mat);
+        board.position.set(bx, railTop + top, bz);
+        board.rotation.y = Math.atan2(-dz, dx);
+        objs.push(board);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, top, 0.12), this.soupMat);
+        post.position.set(bx, railTop + top / 2, bz);
+        objs.push(post);
+      }
     }
-    for (const o of objs) { o.matrixAutoUpdate = false; o.updateMatrix(); }
+    for (const o of objs) { o.updateMatrixWorld(true); o.matrixAutoUpdate = false; o.updateMatrix(); }
     return objs;
   }
 

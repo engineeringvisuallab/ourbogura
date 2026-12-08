@@ -1870,6 +1870,14 @@ export class Vehicle implements OrbitTarget {
   }
 
   /** A crash fire has burnt itself out: the car is a black write-off, but nothing blew up. */
+  /** The fire service put the fire out: a charred wreck that no longer burns, smokes or explodes. */
+  extinguish(): void {
+    if (this.state !== 'burning') return;
+    this.explosive = false;
+    this.burnOut();
+    this.wreckedFor = 30;
+  }
+
   private burnOut(): void {
     this.state = 'wrecked';
     this.wreckedFor = 0;

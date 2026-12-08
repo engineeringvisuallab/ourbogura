@@ -44,6 +44,13 @@ export class OrbitCamera implements CameraMode {
   private pull = 1;
   /** Current sideways shift (m): eased towards the target's shoulderOffset, shortened by walls. */
   private shoulder = 0;
+  /**
+   * SHOULDER SWAP (2026-12-08, Roktim: "cross point ta player er 2 pase thakbe. jokhon player dane ghurbe tokhon dane, jokhon bame ghurbe
+   * tokhon bame"): +1 = camera over the right shoulder (crosshair right of the player), -1 = over the left. A clear turn to the left or right
+   * (mouse / touch look) swaps it; small wobbles do not. `turnAcc` = the recent turning (px, decays).
+   */
+  shoulderSide = 1;
+  private turnAcc = 0;
   private target = new THREE.Vector3();
   private dir = new THREE.Vector3();
   private sc;
@@ -78,6 +85,9 @@ export class OrbitCamera implements CameraMode {
     if (wheel !== 0) this.distance = clamp(this.distance * Math.exp(wheel * 0.0012), this.minDistance, this.maxDistance);
 
     // Chase-camera: when driving and the mouse is idle, swing round behind the vehicle.
+    this.turnAcc = this.turnAcc * Math.exp(-3 * dt) + m.x;
+    if (this.turnAcc > 140) this.shoulderSide = 1;
+    else if (this.turnAcc < -140) this.shoulderSide = -1;
     if (Math.abs(m.x) + Math.abs(m.y) > 0.5) this.idle = 0;
     else this.idle += dt;
     const follow = this.target_.followYaw?.() ?? null;
@@ -107,15 +117,18 @@ export class OrbitCamera implements CameraMode {
     // Over the shoulder (on foot): camera and look-at point move to the right of the player, so the player stands left of the screen centre and
     // the crosshair points at the world ahead, not at his back. A short ray sideways keeps the camera out of walls.
     {
+      const sgn = this.shoulderSide;
       const wantSide = this.target_.shoulderOffset ?? 0;
       const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
       let side = wantSide;
       if (side > 0.05) {
         const Rr = this.physics.RAPIER;
-        const h = this.physics.world.castRay(new Rr.Ray(this.target, { x: rx, y: 0, z: rz }), side + 0.35, true, undefined, undefined, undefined, this.target_.body);
+        const h = this.physics.world.castRay(new Rr.Ray(this.target, { x: rx * sgn, y: 0, z: rz * sgn }), side + 0.35, true, undefined, undefined, undefined, this.target_.body);
         if (h) side = Math.max(0, h.timeOfImpact - 0.35);
       }
-      if (side < this.shoulder) this.shoulder = side;
+      side *= sgn; // signed: + = right, - = left
+      // a wall on the same side pulls the camera in at once; a swap to the other shoulder glides across
+      if (Math.sign(side) === Math.sign(this.shoulder) && Math.abs(side) < Math.abs(this.shoulder)) this.shoulder = side;
       else this.shoulder += (side - this.shoulder) * (1 - Math.exp(-6 * dt));
       this.target.x += rx * this.shoulder;
       this.target.z += rz * this.shoulder;

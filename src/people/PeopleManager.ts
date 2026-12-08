@@ -351,6 +351,9 @@ export class PeopleManager {
       case 'attack':
         this.attack(p, dt);
         break;
+      case 'engage':
+        this.engage(p, dt);
+        break;
       case 'retake':
         this.retake(p, dt);
         break;
@@ -785,7 +788,25 @@ export class PeopleManager {
     const c = this.combat!;
     if (p.dead || p.task === 'flee') return;
     if (p.role === 'police' || p.role === 'soldier') {
-      if (c.wanted.stars > 0 && (p.role === 'police' || this.nearPlayer(p, 140))) this.startAttack(p);
+      if (c.wanted.stars > 0 && (p.role === 'police' || this.nearPlayer(p, 140))) { p.foe = null; this.startAttack(p); return; }
+      // ARMED CRIMINALS: police and soldiers go after a thug they can see (twice a second)
+      if (p.task === 'engage') return;
+      p.losT -= dt;
+      if (p.losT > 0) return;
+      p.losT = 0.5;
+      const range = p.role === 'soldier' ? 160 : 110;
+      let best: Person | null = null, bd = range;
+      for (const q of this.onFoot) {
+        if (q.role !== 'thug' || q.dead || q.vehicle) continue;
+        const d = Math.hypot(q.world.x - p.world.x, q.world.z - p.world.z);
+        if (d < bd) { bd = d; best = q; }
+      }
+      if (best) {
+        p.foe = best;
+        p.task = 'engage';
+        p.fireT = 0.6 + Math.random() * 0.6;
+        if (best.task !== 'attack') { best.task = 'flee'; best.timer = 5 + Math.random() * 4; } // the criminal runs for it
+      }
       return;
     }
     p.losT -= dt;
@@ -796,6 +817,51 @@ export class PeopleManager {
     if (dist > Config.combat.sightRange) return;
     this.eyes(p, this.tmpB);
     if (!c.blocked(this.tmpB, this.tmpA)) this.startAttack(p);
+  }
+
+  /** POLICE / ARMY against an armed criminal: run to firing range, shoot (real hits), chase when he runs; back to duty when he is down or gone. */
+  private engage(p: Person, dt: number): void {
+    const c = this.combat;
+    const f = p.foe;
+    if (!c || !p.weapon || !f || f.dead || !this.onFoot.includes(f)) {
+      if (f?.dead) this.alarm(f.world, f);
+      p.foe = null;
+      p.model.setAiming(false);
+      p.task = 'idle';
+      p.timer = 2;
+      p.speed = 0;
+      p.mode = 'idle';
+      return;
+    }
+    const dx = f.world.x - p.world.x, dz = f.world.z - p.world.z, dist = Math.hypot(dx, dz);
+    if (dist > 260) { p.foe = null; p.task = 'idle'; p.timer = 2; p.model.setAiming(false); return; }
+    if (dist > 22) {
+      this.chase(p, f.world.x, f.world.z, Config.people.run * 0.9, dt);
+      return;
+    }
+    p.heading = Math.atan2(dx, dz);
+    p.speed = 0;
+    p.mode = 'idle';
+    p.model.setAiming(true);
+    p.fireT -= dt;
+    if (p.fireT > 0) return;
+    const w = weaponSpec(p.weapon);
+    p.fireT = (w.auto ? 0.5 : 0.8) + Math.random() * 0.6;
+    const o = this.d.origin.origin, sc = p.model.look.scale, fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+    const muzzle = this.tmpB.set(p.world.x - o.x + fx * (0.55 + w.gunLength) + fz * -0.3, p.world.y + 1.4 * sc, p.world.z - o.z + fz * (0.55 + w.gunLength) + fx * 0.3);
+    const hit = Math.random() < Math.max(0.25, 0.7 - dist * 0.015);
+    const miss = hit ? 0 : 0.8 + Math.random() * 1.5, a = Math.random() * Math.PI * 2;
+    const end = new THREE.Vector3(f.world.x - o.x + Math.cos(a) * miss, f.world.y + 1.1, f.world.z - o.z + Math.sin(a) * miss);
+    c.effects.tracer(muzzle, end);
+    c.effects.muzzleFlash(muzzle);
+    c.playerWorld(this.tmpA);
+    c.audio.shot(w.id, Math.hypot(this.tmpA.x - p.world.x, this.tmpA.z - p.world.z));
+    p.model.kick(Math.min(1.3, 0.5 + w.damage / 50));
+    if (hit) {
+      c.effects.hitPuff(end, this.tmpA.set(dx, 0, dz).normalize());
+      this.damage(f, w.damage, Math.random() < 0.15, false, { x: dx, z: dz });
+      if (!f.dead && f.task !== 'flee') { f.task = 'flee'; f.timer = 4; }
+    } else c.effects.impact(end, 0x9a8a68, 3);
   }
 
   private startAttack(p: Person): void {
@@ -1080,13 +1146,20 @@ export class PeopleManager {
   workHook: ((p: Person, dt: number) => void) | null = null;
 
   /** The player (or anybody) hurts a person. Returns true if the person died. */
-  damage(p: Person, amount: number, head: boolean, byPlayer: boolean): boolean {
+  damage(p: Person, amount: number, head: boolean, byPlayer: boolean, dir?: { x: number; z: number }): boolean {
     if (p.dead) return false;
     const C = Config.combat;
-    p.health -= amount * (head ? C.headshotMultiplier : 1);
+    // REAL HITS (2026-12-08): a bullet in the head always kills
+    p.health -= head && dir ? p.health + 1 : amount * (head ? C.headshotMultiplier : 1);
     const w = this.combat?.wanted;
+    if (dir && p.health > 0) {
+      // the bullet's push: a short stagger step along the shot
+      const l = Math.hypot(dir.x, dir.z) || 1;
+      p.world.x += (dir.x / l) * 0.12;
+      p.world.z += (dir.z / l) * 0.12;
+    }
     if (p.health <= 0) {
-      this.kill(p);
+      this.kill(p, dir, head);
       if (byPlayer && p.role === 'thug') this.onCriminalKilled?.(p);
       if (byPlayer && w) w.add(p.role === 'police' || p.role === 'soldier' ? C.wanted.killPolice : p.role === 'thug' ? 0 : C.wanted.killCivilian);
       this.alarm(p.world, p);
@@ -1101,13 +1174,20 @@ export class PeopleManager {
     return false;
   }
 
-  private kill(p: Person): void {
+  private kill(p: Person, dir?: { x: number; z: number }, head = false): void {
     p.task = 'dead';
     p.speed = 0;
     p.mode = 'idle';
     p.deadT = 0;
     p.health = 0;
     p.model.setAiming(false);
+    if (dir) {
+      // REAL DEATH: falls the way the bullet pushes the body; a blood pool spreads under it
+      p.model.setDeadFrom(dir.x, dir.z, head);
+      const o = this.d.origin.origin;
+      this.combat?.effects.bloodPool(p.world.x - o.x, p.world.y + 0.03, p.world.z - o.z);
+      return;
+    }
     const r = Math.random();
     p.model.setDead(true, r < 0.5 ? 0 : r < 0.8 ? 1 : 2); // falls on his back / face down / on his side
   }

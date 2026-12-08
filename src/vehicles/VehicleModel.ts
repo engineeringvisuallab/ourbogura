@@ -2429,6 +2429,44 @@ export class VehicleModel {
       this.boxG(0.38, 0.1, 0.26, redLamp, 0.24, 2.65, -0.75);
       this.boxG(0.38, 0.1, 0.26, blue, -0.24, 2.65, -0.75);
     }
+    if (spec.id === 'firetruck') {
+      // fire engine body: red equipment box with aluminium roller-shutter lockers, white reflective band, roof ladder, water cannon, hose reel, light bar
+      const alu = this.pbr(0xc9ced3, { metalness: 0.8, roughness: 0.35 });
+      const white = this.pbr(0xf4f4f0, { roughness: 0.4, metalness: 0 });
+      const blue = this.pbr(0x1a6bff, { emissive: 0x0a3fb8, emissiveIntensity: 1.2, roughness: 0.2, metalness: 0 });
+      const redLamp = this.pbr(0xff2a2a, { emissive: 0xc00000, emissiveIntensity: 1.3, roughness: 0.2, metalness: 0 });
+      const yellow = this.pbr(0xf2c21a, { roughness: 0.5, metalness: 0 });
+      this.boxG(1.9, 1.45, 3.0, paint, 0, 1.78, -1.2); // equipment body
+      for (const sx of [-1, 1]) {
+        for (const z of [-0.35, -1.25, -2.15]) {
+          this.boxG(0.02, 1.0, 0.8, alu, sx * 0.955, 1.95, z); // roller-shutter locker
+          for (let i = 0; i < 9; i++) this.boxG(0.024, 0.012, 0.78, dark, sx * 0.958, 1.5 + i * 0.11, z); // shutter slats
+        }
+        this.boxG(0.02, 0.12, 3.02, white, sx * 0.957, 1.58, -1.2); // reflective band
+        this.boxG(0.022, 0.05, 3.02, yellow, sx * 0.958, 1.5, -1.2);
+      }
+      // roof ladder: two rails and rungs, on a frame
+      for (const sx of [-1, 1]) this.boxG(0.05, 0.08, 3.6, alu, sx * 0.32, 2.62, -0.9);
+      for (let i = 0; i < 13; i++) this.boxG(0.62, 0.03, 0.03, alu, 0, 2.64, 0.8 - i * 0.28);
+      this.boxG(0.9, 0.12, 0.12, dark, 0, 2.52, 0.6);
+      this.boxG(0.9, 0.12, 0.12, dark, 0, 2.52, -2.4);
+      // water cannon (monitor) on the cab roof side, hose reel at the back
+      this.boxG(0.22, 0.25, 0.22, dark, 0.62, 2.55, -0.1);
+      const nz = this.boxG(0.08, 0.08, 0.5, alu, 0.62, 2.78, 0.1);
+      nz.rotation.x = -0.35;
+      const reel = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.5, 16), dark);
+      reel.rotation.z = Math.PI / 2;
+      reel.position.set(0, this.gy + 1.4, -2.78);
+      this.root.add(reel);
+      this.boxG(1.6, 0.06, 0.06, dark, 0, 1.0, -2.8);
+      // light bar on the cab roof + side beacons
+      this.boxG(1.2, 0.08, 0.3, dark, 0, 2.15, 0.35);
+      this.boxG(0.5, 0.12, 0.26, redLamp, 0.3, 2.22, 0.35);
+      this.boxG(0.5, 0.12, 0.26, blue, -0.3, 2.22, 0.35);
+      for (const sx of [-1, 1]) this.boxG(0.06, 0.1, 0.1, redLamp, sx * 0.97, 2.4, -2.6);
+      // "FIRE SERVICE" panel above the windscreen
+      this.boxG(1.0, 0.16, 0.04, white, 0, 1.98, 0.62);
+    }
     // front: chrome-framed grille between swept headlamps, a body-colour bumper with a black lower lip, fog lamps
     this.loft([{ z: 2.5, w: 0.9, hb: 0.5, ht: 0.8, r: 0.1, rb: 0.06 }, { z: 2.64, w: 0.86, hb: 0.52, ht: 0.78, r: 0.1, rb: 0.06 }, { z: 2.7, w: 0.76, hb: 0.55, ht: 0.74, r: 0.08, rb: 0.05 }], paint, 1); // front bumper
     this.boxG(1.3, 0.08, 0.06, dark, 0, 0.56, 2.69, 1); // lower lip

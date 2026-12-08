@@ -36,6 +36,7 @@ const DEF: Record<VehicleId, LampDef> = {
   pickup: { x: 0.68, h: 0.9, tailH: 1.0, beamW: 12, beamL: 36 },
   tanker: { x: 0.7, h: 0.95, tailH: 1.05, beamW: 12, beamL: 40 },
   ambulance: { x: 0.7, h: 0.95, tailH: 1.05, beamW: 12, beamL: 40 },
+  firetruck: { x: 0.7, h: 0.95, tailH: 1.05, beamW: 12, beamL: 40 },
   evbike: { x: 0, h: 0.85, tailH: 0.78, beamW: 7, beamL: 26 },
   rickshaw: { x: 0, h: 0.85, tailH: 0.7, beamW: 6, beamL: 18 },
   auto: { x: 0, h: 0.85, tailH: 0.8, beamW: 8, beamL: 24 },

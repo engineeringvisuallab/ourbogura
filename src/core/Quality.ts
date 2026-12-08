@@ -117,6 +117,15 @@ export interface QualitySettings {
   marineFishNear: number;
   marineFishMidDist: number;
   marineFishFarDist: number;
+  /**
+   * PHONE PERF (2026-12-08): inside the near (LOD0) chunks a tree gets its detailed model only within this distance (m) of the camera,
+   * farther ones the cheap far model (TreeChunkBuilder.updateTreeLod). 0 = the whole near chunk detailed (the old way). The trees stay the same.
+   */
+  treeNearDist: number;
+  /** PHONE PERF: OSM road tiles are cut into square pieces of this size (m) so the pieces behind the camera are not drawn (same roads). */
+  roadCell: number;
+  /** PHONE PERF: small parts (< 30 cm: mirrors, wipers, bolts ...) of cars / buses / helicopters farther than this (m) from the camera are not drawn (core/DetailCull.ts). 0 = off. */
+  detailCullDist: number;
 }
 
 export const PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
@@ -135,6 +144,7 @@ export const PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
     polePowerDist: 450,
     mirrorLive: 0, mirrorLiveDist: 30, mirrorTex: 256, // low: no extra scene render for the road mirrors (the painted picture stays)
     marineSchools: 12, marineFishHi: 40, marineFishMid: 90, marineFishFar: 180, marineFishNear: 14, marineFishMidDist: 38, marineFishFarDist: 75,
+    treeNearDist: 110, roadCell: 625, detailCullDist: 35,
   },
   medium: {
     tier: 'medium', maxDpr: 1.25, maxPixels: 2_800_000, antialias: false, powerPreference: 'default',
@@ -151,6 +161,7 @@ export const PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
     polePowerDist: 700,
     mirrorLive: 1, mirrorLiveDist: 40, mirrorTex: 384,
     marineSchools: 22, marineFishHi: 90, marineFishMid: 180, marineFishFar: 330, marineFishNear: 20, marineFishMidDist: 55, marineFishFarDist: 100,
+    treeNearDist: 170, roadCell: 625, detailCullDist: 60,
   },
   high: {
     tier: 'high', maxDpr: 2, maxPixels: 8_300_000, antialias: true, powerPreference: 'high-performance',
@@ -167,6 +178,7 @@ export const PRESETS: Readonly<Record<QualityTier, QualitySettings>> = {
     polePowerDist: 1000,
     mirrorLive: 2, mirrorLiveDist: 50, mirrorTex: 512,
     marineSchools: 36, marineFishHi: 200, marineFishMid: 360, marineFishFar: 864, marineFishNear: 30, marineFishMidDist: 80, marineFishFarDist: 150,
+    treeNearDist: 260, roadCell: 625, detailCullDist: 110,
   },
 };
 
@@ -236,6 +248,16 @@ function gpuName(): string {
     return n;
   } catch {
     return '';
+  }
+}
+
+/** PHONE PERF: a phone (iPhone, Android phone). */
+export function isPhone(): boolean {
+  try {
+    const ua = navigator.userAgent || '';
+    return /iPhone|iPod/.test(ua) || (/Android/.test(ua) && /Mobile/.test(ua));
+  } catch {
+    return false;
   }
 }
 

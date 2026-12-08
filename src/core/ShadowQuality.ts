@@ -12,7 +12,7 @@
  *   - the last level is remembered, so the next start does not repeat the slow-down.
  * A fixed choice (off / low / medium / high) is never changed by the game.
  */
-import { Q, type QualityTier } from './Quality';
+import { Q, isPhone, type QualityTier } from './Quality';
 
 export type ShadowLevel = 'off' | 'low' | 'medium' | 'high';
 export type ShadowChoice = 'auto' | ShadowLevel;
@@ -186,7 +186,9 @@ export class ShadowManager {
 
   private startLevel(): ShadowLevel {
     if (this.choice !== 'auto') return this.choice;
-    const start = TIER_SHADOW[this.tier].start;
+    // PHONE PERF (2026-12-08): a phone starts with the shadows OFF (the shadow frame drew thousands of extra parts every 2nd frame = uneven, jerky
+    // frames). Auto still tries 'low' after ~20 s of full speed, and the player can switch them on in the settings.
+    const start: ShadowLevel = this.tier === 'low' && isPhone() ? 'off' : TIER_SHADOW[this.tier].start;
     const last = read(KEY_LAST);
     // the level the last session ended on (when it was lower than the class default): no slow-down again at every start
     return isLevel(last) && rank(last) < rank(start) ? last : start;

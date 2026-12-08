@@ -37,9 +37,9 @@ const CARGO: ShipSpec = {
   color: { lower: 0x5a1a14, upper: 0x2b3a4a, house: 0xe8e4da, accent: 0xd9a21b },
 };
 
-type Kind = 'launch' | 'cargo' | 'nouka';
+export type Kind = 'launch' | 'cargo' | 'nouka';
 
-interface RiverShip {
+export interface RiverShip {
   kind: Kind;
   root: THREE.Object3D;
   dispose: () => void;
@@ -54,6 +54,12 @@ interface RiverShip {
   phase: number;
   /** half length (look-ahead distance grows with it) */
   half: number;
+  /** THE PLAYER IS AT THE HELM (ShipPilot): no AI; `helm` -1..1 (+ = to the right), `want` speed (m/s, negative = astern). */
+  piloted: boolean;
+  helm: number;
+  cmdSpeed: number;
+  /** Height of the deck the player stands on (above the water level). */
+  deck: number;
 }
 
 const MAX_SHIPS = 5;
@@ -93,11 +99,15 @@ export class RiverShips {
     }
     for (let i = this.ships.length - 1; i >= 0; i--) {
       const s = this.ships[i];
-      if (Math.hypot(s.x - player.x, s.z - player.z) > REMOVE) {
+      if (!s.piloted && Math.hypot(s.x - player.x, s.z - player.z) > REMOVE) {
         this.remove(i);
         continue;
       }
       const minDepth = s.kind === 'nouka' ? 0.8 : 2.5;
+      if (s.piloted) {
+        this.steerByPlayer(s, dt, minDepth);
+        continue;
+      }
       s.think -= dt;
       if (s.think <= 0) {
         s.think = 0.8 + Math.random() * 0.4;
@@ -129,6 +139,48 @@ export class RiverShips {
     }
   }
 
+  /** The player steers: the helm turns the ship (slower when it goes slowly), the speed follows the telegraph; it will not run onto a char or the bank. */
+  private steerByPlayer(s: RiverShip, dt: number, minDepth: number): void {
+    const maxV = (s.kind === 'launch' ? LAUNCH.speedKn * 1.6 : s.kind === 'cargo' ? CARGO.speedKn * 1.6 : 6) * 0.5144;
+    const want = Math.max(-maxV * 0.35, Math.min(maxV, s.cmdSpeed));
+    const acc = s.kind === 'nouka' ? 1.2 : 0.35;
+    s.speed += Math.max(-acc * dt, Math.min(acc * dt, want - s.speed));
+    const rate = (s.kind === 'nouka' ? 0.5 : 0.16) * Math.min(1, 0.25 + Math.abs(s.speed) / 3);
+    s.yaw -= s.helm * rate * dt * Math.sign(s.speed || 1); // yaw + turns to the left (x east, z south)
+    const dir = Math.sign(s.speed) || 1;
+    const look = s.half + 6;
+    const ahead = this.score(s.x + Math.sin(s.yaw) * look * dir, s.z + Math.cos(s.yaw) * look * dir, minDepth * 0.7);
+    if (ahead < 0 && Math.abs(s.speed) > 0.05) {
+      s.speed *= Math.max(0, 1 - 3 * dt); // aground ahead: she stops (no running up the bank)
+      if (Math.abs(s.speed) < 0.3) s.speed = 0;
+    }
+    s.x += Math.sin(s.yaw) * s.speed * dt;
+    s.z += Math.cos(s.yaw) * s.speed * dt;
+    if (boguraWaterAt(s.x, s.z, this.hit)) s.level += (this.hit.level - s.level) * Math.min(1, dt);
+    const t = this.time + s.phase;
+    const bob = s.kind === 'nouka' ? 1 : 0.35;
+    s.root.position.set(s.x, s.level + 0.05 * bob * Math.sin(t * 1.3), s.z);
+    s.root.rotation.set(0.006 * bob * Math.sin(t * 0.9), s.yaw, 0.012 * bob * Math.sin(t * 0.7 + 1) - s.helm * Math.min(1, Math.abs(s.speed) / 4) * 0.03, 'YXZ');
+  }
+
+  /** The ship whose hull is closest to (x, z) within `reach` m of its side, or null. */
+  nearest(x: number, z: number, reach: number): RiverShip | null {
+    let best: RiverShip | null = null, bd = Infinity;
+    for (const s of this.ships) {
+      // distance to the ship's centre line (a segment of length 2 * half along the yaw)
+      const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+      const along = Math.max(-s.half, Math.min(s.half, (x - s.x) * fx + (z - s.z) * fz));
+      const d = Math.hypot(x - (s.x + fx * along), z - (s.z + fz * along));
+      if (d < reach && d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  /** Is (x, z) dry land (for stepping off)? */
+  dryAt(x: number, z: number): boolean {
+    return !boguraWaterAt(x, z, this.hit);
+  }
+
   private trySpawn(player: THREE.Vector3): void {
     for (let k = 0; k < 12; k++) {
       const a = Math.random() * Math.PI * 2;
@@ -148,7 +200,7 @@ export class RiverShips {
       const built = this.build(kind);
       this.root.add(built.root);
       const speedKn = kind === 'launch' ? LAUNCH.speedKn : kind === 'cargo' ? CARGO.speedKn : 4;
-      this.ships.push({ kind, root: built.root, dispose: built.dispose, x, z, yaw, want: yaw, speed: speedKn * 0.5144, level, think: 0, phase: Math.random() * 10, half: built.half });
+      this.ships.push({ kind, root: built.root, dispose: built.dispose, x, z, yaw, want: yaw, speed: speedKn * 0.5144, level, think: 0, phase: Math.random() * 10, half: built.half, piloted: false, helm: 0, cmdSpeed: 0, deck: kind === 'nouka' ? 0.25 : kind === 'launch' ? LAUNCH.freeboard + 0.1 : CARGO.freeboard + 0.1 });
       return;
     }
   }

@@ -56,13 +56,13 @@ interface QuadSpec {
 const LEG_K = { hoof: 1.5, paw: 1.4, pad: 1.0, toe: 1.2 };
 
 const QUAD: Partial<Record<Species, QuadSpec>> = {
-  cow: { L: 1.55, H: 1.3, cd: 0.66, cw: 0.48, rd: 0.62, rw: 0.5, waist: 0.25, drop: 0.0, hump: 0.13, hind: 0.2, lw: 0.078, foot: 'hoof', neck: [0.5, 0.17, 0.11, 0.42], head: [0.46, 0.12, 0.15, 0.5, 0.78, 0.7, 0.55], tail: ['rope', 0.95, 0.025], ears: ['flap', 1], eyes: 'side' },
+  cow: { L: 1.5, H: 1.28, cd: 0.7, cw: 0.46, rd: 0.62, rw: 0.48, waist: 0.22, drop: 0.0, hump: 0.2, hind: 0.2, lw: 0.088, foot: 'hoof', neck: [0.46, 0.18, 0.12, 0.38], head: [0.5, 0.11, 0.15, 0.52, 0.74, 0.66, 0.6], tail: ['rope', 0.95, 0.025], ears: ['flap', 1], eyes: 'side' },
   buffalo: { L: 1.9, H: 1.38, cd: 0.78, cw: 0.62, rd: 0.7, rw: 0.62, waist: 0.15, drop: -0.05, hump: 0.04, hind: 0.15, lw: 0.09, foot: 'hoof', neck: [0.5, 0.24, 0.16, 0.12], head: [0.55, 0.15, 0.17, 0.5, 0.85, 0.7, 0.75], tail: ['rope', 0.85, 0.03], ears: ['flap', 1.1], eyes: 'side' },
-  goat: { L: 0.8, H: 0.72, cd: 0.34, cw: 0.2, rd: 0.3, rw: 0.22, waist: 0.35, drop: 0.0, hind: 0.3, lw: 0.033, foot: 'hoof', neck: [0.3, 0.07, 0.045, 0.75], head: [0.24, 0.055, 0.075, 0.55, 0.7, 0.6, 0.35], tail: ['stub', 0.14, 0.03], ears: ['flap', 0.9], eyes: 'side' },
+  goat: { L: 0.74, H: 0.6, cd: 0.34, cw: 0.22, rd: 0.31, rw: 0.23, waist: 0.3, drop: 0.0, hind: 0.3, lw: 0.036, foot: 'hoof', neck: [0.26, 0.075, 0.05, 0.65], head: [0.22, 0.055, 0.072, 0.55, 0.7, 0.6, 0.45], tail: ['stub', 0.13, 0.03], ears: ['flap', 1.15], eyes: 'side' },
   sheep: { L: 0.85, H: 0.78, cd: 0.46, cw: 0.36, rd: 0.44, rw: 0.38, waist: 0.05, drop: 0.0, hind: 0.2, lw: 0.036, foot: 'hoof', neck: [0.26, 0.1, 0.06, 0.55], head: [0.22, 0.06, 0.08, 0.55, 0.7, 0.62, 0.5], tail: ['stub', 0.2, 0.05], ears: ['flap', 0.9], eyes: 'side', boxy: 2.6 },
   horse: { L: 1.55, H: 1.5, cd: 0.62, cw: 0.4, rd: 0.58, rw: 0.46, waist: 0.3, drop: 0.02, hind: 0.32, lw: 0.066, foot: 'hoof', neck: [0.78, 0.17, 0.095, 0.9], head: [0.58, 0.095, 0.15, 0.55, 0.62, 0.6, 0.45], tail: ['rope', 0.85, 0.04], ears: ['long', 0.8], eyes: 'side' },
-  dog: { L: 0.7, H: 0.58, cd: 0.27, cw: 0.15, rd: 0.22, rw: 0.17, waist: 0.5, drop: 0.0, hind: 0.35, lw: 0.033, foot: 'paw', neck: [0.22, 0.07, 0.05, 0.85], head: [0.2, 0.055, 0.065, 0.5, 0.65, 0.6, 0.3], tail: ['curl', 0.3, 0.02], ears: ['flap', 0.8], eyes: 'front' },
-  cat: { L: 0.36, H: 0.25, cd: 0.13, cw: 0.09, rd: 0.12, rw: 0.1, waist: 0.4, drop: 0.04, hind: 0.45, lw: 0.02, foot: 'paw', neck: [0.1, 0.035, 0.03, 0.6], head: [0.09, 0.04, 0.036, 0.22, 0.6, 0.55, 0.15], tail: ['whip', 0.3, 0.012], ears: ['point', 1.5], eyes: 'front' },
+  dog: { L: 0.66, H: 0.55, cd: 0.3, cw: 0.15, rd: 0.2, rw: 0.15, waist: 0.6, drop: 0.0, hind: 0.38, lw: 0.03, foot: 'paw', neck: [0.18, 0.065, 0.05, 0.55], head: [0.22, 0.07, 0.072, 0.5, 0.48, 0.5, 0.55], tail: ['curl', 0.32, 0.022], ears: ['point', 0.85], eyes: 'front', mus: 0.6 },
+  cat: { L: 0.36, H: 0.25, cd: 0.13, cw: 0.09, rd: 0.12, rw: 0.1, waist: 0.4, drop: 0.04, hind: 0.45, lw: 0.02, foot: 'paw', neck: [0.1, 0.035, 0.03, 0.6], head: [0.095, 0.048, 0.042, 0.22, 0.6, 0.55, 0.15], tail: ['whip', 0.3, 0.012], ears: ['point', 1.05], eyes: 'front', mus: 0.5 },
   deer: { L: 1.1, H: 0.92, cd: 0.4, cw: 0.23, rd: 0.38, rw: 0.26, waist: 0.4, drop: 0.03, hind: 0.32, lw: 0.034, foot: 'hoof', neck: [0.5, 0.1, 0.06, 0.95], head: [0.27, 0.06, 0.075, 0.6, 0.62, 0.55, 0.45], tail: ['stub', 0.14, 0.03], ears: ['long', 0.85], eyes: 'side' },
   boar: { L: 1.15, H: 0.82, cd: 0.52, cw: 0.34, rd: 0.44, rw: 0.34, waist: 0.1, drop: -0.08, hump: 0.07, hind: 0.2, lw: 0.046, foot: 'hoof', neck: [0.24, 0.17, 0.13, 0.05], head: [0.46, 0.1, 0.12, 0.65, 0.55, 0.5, 0.4], tail: ['curl', 0.28, 0.018], ears: ['point', 1.3], eyes: 'side' },
   rabbit: { L: 0.3, H: 0.2, cd: 0.14, cw: 0.1, rd: 0.17, rw: 0.12, waist: 0.1, drop: 0.2, hind: 0.7, lw: 0.012, foot: 'paw', neck: [0.06, 0.04, 0.035, 0.5], head: [0.09, 0.035, 0.04, 0.4, 0.7, 0.7, 0.3], tail: ['ball', 0.05, 0.03], ears: ['long', 1.5], eyes: 'side' },
@@ -86,12 +86,15 @@ interface Torso {
   st: Station[];
   top: (t: number) => number;
   depth: (t: number) => number;
+  width: (t: number) => number;
 }
 
 function torso(s: QuadSpec): Torso {
   const { L, H, cd, cw, rd, rw } = s;
   const waist = s.waist ?? 0.3, drop = s.drop ?? 0, hump = s.hump ?? 0;
-  const top = (t: number): number => lerp(H * (1 + drop), H, sm(0.08, 0.8, t)) + hump * Math.exp(-(((t - 0.72) / 0.14) ** 2));
+  // the rump rounds off at the back (tail head -> hocks) instead of ending in a square cut; the chest rounds into the neck
+  const rr = (t: number): number => (t < 0.16 ? Math.pow(1 - t / 0.16, 2) * 0.32 * rd : 0) + (t > 0.9 ? Math.pow((t - 0.9) / 0.1, 2) * 0.12 * cd : 0);
+  const top = (t: number): number => lerp(H * (1 + drop), H, sm(0.08, 0.8, t)) + hump * Math.exp(-(((t - 0.72) / 0.14) ** 2)) - rr(t);
   const depth = (t: number): number => {
     let d = lerp(rd, cd, sm(0.12, 0.72, t));
     d *= 1 - waist * 0.18 * Math.exp(-(((t - 0.42) / 0.17) ** 2));
@@ -108,7 +111,7 @@ function torso(s: QuadSpec): Torso {
   };
   const ts = [0, 0.03, 0.09, 0.18, 0.32, 0.48, 0.64, 0.78, 0.9, 0.97, 1];
   const st: Station[] = ts.map((t) => ({ z: -L / 2 + t * L, w: width(t) / 2, h: depth(t) / 2, y: top(t) - depth(t) / 2, n: 2.15 }));
-  return { st, top, depth };
+  return { st, top, depth, width };
 }
 
 function tailGeo(kind: TailKind, len: number, w: number): THREE.BufferGeometry {
@@ -192,13 +195,13 @@ function headAccessories(sp: Species, s: QuadSpec, variant: number): THREE.Buffe
       }
       break;
     case 'cow':
-      for (const x of [-1, 1]) out.push(curveTube([[x * hw * 0.8, hh * 0.78, -hl * 0.04], [x * (hw + 0.07), hh + 0.02, -hl * 0.06], [x * (hw + 0.14), hh + 0.12, -hl * 0.02], [x * (hw + 0.1), hh + 0.24, hl * 0.06]], 0.028, 0.007, pale, 6));
+      for (const x of [-1, 1]) out.push(curveTube([[x * hw * 0.7, hh * 0.85, -hl * 0.06], [x * (hw + 0.05), hh + 0.02, -hl * 0.08], [x * (hw + 0.1), hh + 0.1, -hl * 0.06], [x * (hw + 0.08), hh + 0.18, -hl * 0.0]], 0.026, 0.006, [0.55, 0.5, 0.42], 6));
       break;
     case 'buffalo':
-      for (const x of [-1, 1]) out.push(curveTube([[x * hw * 0.8, hh * 0.6, -hl * 0.02], [x * (hw + 0.2), hh * 0.7, -hl * 0.2], [x * (hw + 0.42), hh * 0.95, -hl * 0.45], [x * (hw + 0.5), hh * 1.5, -hl * 0.55]], 0.05, 0.01, horn, 7));
+      for (const x of [-1, 1]) out.push(curveTube([[x * hw * 0.7, hh * 0.75, -hl * 0.02], [x * (hw + 0.16), hh * 0.85, -hl * 0.12], [x * (hw + 0.34), hh * 0.8, -hl * 0.38], [x * (hw + 0.36), hh * 0.9, -hl * 0.7], [x * (hw + 0.2), hh * 1.1, -hl * 0.95]], 0.065, 0.012, horn, 8));
       break;
     case 'goat':
-      for (const x of [-1, 1]) out.push(curveTube([[x * hw * 0.55, hh * 0.85, -hl * 0.02], [x * hw * 0.8, hh + 0.1, -hl * 0.25], [x * hw * 1.0, hh + 0.17, -hl * 0.65], [x * hw * 1.1, hh + 0.11, -hl * 1.0]], 0.016, 0.005, bone, 6));
+      for (const x of [-1, 1]) out.push(curveTube([[x * hw * 0.45, hh * 0.85, -hl * 0.05], [x * hw * 0.6, hh + 0.05, -hl * 0.2], [x * hw * 0.75, hh + 0.08, -hl * 0.38], [x * hw * 0.85, hh + 0.05, -hl * 0.52]], 0.013, 0.004, horn, 6));
       out.push(ball(hw * 0.2, hh * 0.5, hw * 0.2, 0, -hh * 0.6, hl * 0.86, [0.82, 0.76, 0.66]));
       break;
     case 'sheep':
@@ -301,6 +304,16 @@ function buildQuad(sp: Species, variant: number): Rig {
     const parts: THREE.BufferGeometry[] = [loft(smooth(st, 3), { seg: 12, tile: 1.6 }), ball(nw0 * 1.08, nw0 * 1.32, nw0 * 1.5, 0, -nw0 * 0.05, -nl * 0.12, 1)];
     const hr = s.head[0];
     if (sp === 'lion') parts.push(ball(hr * 0.78, hr * 0.78, hr * 0.62, 0, 0, nl * 0.9, 0.5), ball(hr * 0.9, hr * 0.7, hr * 0.7, 0, -hr * 0.12, nl * 0.55, 0.5));
+    if (sp === 'cow') {
+      // dewlap (the loose skin fold of zebu cattle) from the chin to the brisket
+      const dl: Station[] = [
+        { z: -nl * 0.25, w: nw0 * 0.35, h: nw0 * 0.9, y: -nw0 * 1.15 },
+        { z: nl * 0.25, w: nw0 * 0.3, h: nw0 * 0.95, y: -nw0 * 1.05 },
+        { z: nl * 0.7, w: nw0 * 0.22, h: nw0 * 0.6, y: -nw0 * 0.75 },
+        { z: nl * 0.95, w: nw0 * 0.12, h: nw0 * 0.25, y: -nw0 * 0.55 },
+      ];
+      parts.push(loft(smooth(dl, 2), { seg: 8, tile: 1.6 }));
+    }
     if (sp === 'zebra') parts.push(...maneRow(nl * 0.95, nw0 * 1.25, nw1 * 1.25, 9, 0.12, -0.1));
     if (sp === 'horse') parts.push(...maneRow(nl * 0.95, nw0 * 1.25, nw1 * 1.25, 10, 0.25, -0.5));
     if (sp === 'giraffe') parts.push(...maneRow(nl * 0.97, nw0 * 1.2, nw1 * 1.2, 14, 0.2, -0.1));
@@ -410,26 +423,38 @@ function buildQuad(sp: Species, variant: number): Rig {
     const fk = front ? 'F' : 'H';
     mesh(thigh, cachedGeo(`${key}:up${fk}`, () => {
       // starts INSIDE a round hip / shoulder ball (the cap is hidden), then tapers to the knee
+      // real quadruped legs: the upper leg is a broad, flat muscle (shoulder / haunch, deep front-to-back, narrow side-to-side)
+      // that starts high inside the body and narrows fast to a slim knee / hock (h = front-back half depth after hang())
+      // the top of the leg must stay inside the body (it showed as caps on the back): room above the pivot
+      // body surface height above the pivot at the OUTER edge of the leg top (the torso is a rounded super-ellipse in section)
+      const tt = front ? tF : tH, hd = T.depth(tt) / 2, hwB = T.width(tt) / 2;
+      const outer = Math.min(0.97, (px + lw * 1.15) / Math.max(0.01, hwB));
+      const surf = T.top(tt) - hd + hd * Math.pow(Math.max(0, 1 - Math.pow(outer, 2.15)), 1 / 2.15);
+      const room = Math.max(lw * 0.2, (surf - pivot) - lw * 0.7);
+      const z0 = -Math.min(front ? lw * 0.9 : lw * 1.1, room);
       const st: Station[] = front
         ? [
-          { z: -lw * 0.25, w: lw * 1.12, h: lw * 1.3, y: 0 }, { z: up2 * 0.28, w: lw * 1.08, h: lw * 1.28, y: 0 },
-          { z: up2 * 0.72, w: lw * 0.86, h: lw * 0.98, y: 0 }, { z: up2, w: lw * 0.72, h: lw * 0.82, y: 0 },
+          { z: z0 - lw * 0.45, w: lw * 0.45, h: lw * 0.8, y: lw * 0.1 }, // rounded top (no flat cap to show through the body)
+          { z: z0, w: lw * 1.05, h: lw * 1.9, y: lw * 0.1 }, { z: up2 * 0.3, w: lw * 1.0, h: lw * 1.6, y: lw * 0.05 },
+          { z: up2 * 0.72, w: lw * 0.78, h: lw * 1.0, y: 0 }, { z: up2, w: lw * 0.64, h: lw * 0.74, y: 0 },
         ]
         : [
-          { z: -lw * 0.25, w: lw * 1.2, h: lw * 1.55, y: -lw * 0.25 }, { z: up2 * 0.26, w: lw * 1.25, h: lw * 1.75, y: -lw * 0.28 },
-          { z: up2 * 0.7, w: lw * 0.92, h: lw * 1.2, y: -lw * 0.08 }, { z: up2, w: lw * 0.72, h: lw * 0.86, y: 0 },
+          { z: z0 - lw * 0.5, w: lw * 0.5, h: lw * 1.1, y: -lw * 0.2 },
+          { z: z0, w: lw * 1.15, h: lw * 2.5, y: -lw * 0.2 }, { z: up2 * 0.28, w: lw * 1.12, h: lw * 2.15, y: -lw * 0.35 },
+          { z: up2 * 0.68, w: lw * 0.85, h: lw * 1.3, y: -lw * 0.15 }, { z: up2, w: lw * 0.62, h: lw * 0.76, y: 0 },
         ];
-      const hipBall = front ? ball(lw * 1.2, lw * 1.4, lw * 1.45, 0, lw * 0.1, 0, 1) : ball(lw * 1.3, lw * 1.55, lw * 1.9, 0, lw * 0.1, -lw * 0.2, 1);
+      const by = Math.min(room * 0.5, lw * 0.5), bsy = Math.max(lw * 0.6, Math.min(lw * 1.3, room - by));
+      const hipBall = front ? ball(lw * 1.0, bsy, lw * 1.7, 0, by, 0, 1) : ball(lw * 1.1, bsy, lw * 2.3, 0, by, -lw * 0.2, 1);
       return merge([hang(loft(smooth(st, 2), { seg: 10, tile: 1.4 })), hipBall]);
     }), M.fur);
     mesh(kn, cachedGeo(`${key}:lo${fk}`, () => {
       const st: Station[] = [
-        { z: -lw * 0.1, w: lw * 0.74, h: lw * 0.86, y: 0 }, { z: lo * 0.18, w: lw * 0.52, h: lw * 0.6, y: 0 },
-        { z: lo * 0.8, w: lw * 0.47, h: lw * 0.52, y: 0 }, { z: lo, w: lw * 0.6, h: lw * 0.66, y: 0 },
+        { z: -lw * 0.15, w: lw * 0.64, h: lw * 0.76, y: 0 }, { z: lo * 0.16, w: lw * 0.5, h: lw * 0.58, y: 0 },
+        { z: lo * 0.78, w: lw * 0.42, h: lw * 0.46, y: 0 }, { z: lo * 0.93, w: lw * 0.5, h: lw * 0.55, y: 0 }, { z: lo, w: lw * 0.55, h: lw * 0.6, y: 0 },
       ];
-      const parts: THREE.BufferGeometry[] = [hang(loft(smooth(st, 2), { seg: 10, tile: 1.4 })), ball(lw * 0.78, lw * 0.8, lw * 0.86, 0, 0, 0, 1)];
-      if (s.foot === 'hoof') parts.push(ball(lw * 0.6, footH * 0.55, lw * 0.78, 0, -lo - footH * 0.3, lw * 0.14, 0.2));
-      else if (s.foot === 'paw') parts.push(ball(lw * 0.82, footH * 0.95, lw * 1.2, 0, -lo - footH * 0.1, lw * 0.5, 1));
+      const parts: THREE.BufferGeometry[] = [hang(loft(smooth(st, 2), { seg: 10, tile: 1.4 })), ball(lw * 0.66, lw * 0.66, lw * 0.74, 0, 0, 0, 1)];
+      if (s.foot === 'hoof') parts.push(ball(lw * 0.5, footH * 0.42, lw * 0.6, 0, -lo - footH * 0.35, lw * 0.1, 0.32));
+      else if (s.foot === 'paw') parts.push(ball(lw * 0.62, footH * 0.7, lw * 0.95, 0, -lo - footH * 0.15, lw * 0.4, 1));
       else if (s.foot === 'pad') parts.push(ball(lw * 1.05, footH * 0.85, lw * 1.12, 0, -lo - footH * 0.05, lw * 0.1, 0.78));
       else parts.push(ball(lw * 1.1, footH * 0.5, lw * 2.2, 0, -lo - footH * 0.1, lw * 1.0, 0.85));
       return merge(parts);

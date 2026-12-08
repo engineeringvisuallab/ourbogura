@@ -19,6 +19,18 @@ import { WEAPON_ORDER, weaponSpec, type WeaponId } from './Weapons';
 
 const dName = (id: WeaponId): string => GUN_NAME_EN[id] ?? id;
 
+/**
+ * REAL SHOOTING (2026-12-08): the player's bullets hurt people this much more than the base game values (two or three body hits
+ * kill, a headshot always kills - see PeopleManager.damage), and each shot kicks the view up a little (recoil, radians).
+ */
+const PLAYER_DAMAGE_SCALE = 1.4;
+const RECOIL: Partial<Record<WeaponId, number>> = {
+  pistol: 0.012, combatPistol: 0.012, heavyPistol: 0.02, revolver: 0.026, microSmg: 0.006, smg: 0.006,
+  ak47: 0.009, carbineRifle: 0.008, shotgun: 0.04, sniperRifle: 0.05,
+};
+/** Muzzle flash size per gun. */
+const FLASH_SIZE: Partial<Record<WeaponId, number>> = { ak47: 1.5, carbineRifle: 1.4, shotgun: 1.8, sniperRifle: 1.7, heavyPistol: 1.2, revolver: 1.3 };
+
 export interface CombatDeps {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -67,6 +79,8 @@ export class CombatSystem {
   private end = new THREE.Vector3();
   private d2 = new THREE.Vector3();
   private tmpW = new THREE.Vector3();
+  /** Recoil still to be applied to the camera (rad), eased in over a few frames. */
+  private recoil = 0;
   private shownWeapon: WeaponId | null = null;
   private weaponButton = document.createElement('button');
   private weaponPanel = document.createElement('div');
@@ -130,6 +144,14 @@ export class CombatSystem {
     if (aiming || wantFire) this.drawn = Config.combat.drawSeconds;
     else this.drawn = Math.max(0, this.drawn - dt);
     const out = canShoot && this.drawn > 0;
+
+    // recoil: the view climbs over ~60 ms after each shot (the mouse brings it back down, like a real gun)
+    if (this.recoil > 1e-4) {
+      const step = this.recoil * Math.min(1, dt * 18);
+      this.recoil -= step;
+      orbit.elevation = Math.max(-0.25, orbit.elevation - step);
+    }
+    hud.setBloom(this.recoil);
 
     // camera comes closer while aiming
     const target = aiming ? Config.combat.aimCameraScale : 1;
@@ -357,7 +379,6 @@ export class CombatSystem {
     }
     const along = Math.max(0, this.d2.copy(this.focus).sub(this.cam).dot(this.dir));
     this.start.copy(this.cam).addScaledVector(this.dir, along);
-    void orbit;
 
     let anyHit = false;
     let anyKill = false;
@@ -375,7 +396,7 @@ export class CombatSystem {
       const ray = new R.Ray(this.start, d);
       // the shooter's own vehicle / body never blocks the shot
       const ownBody = this.d.controlledBody?.() ?? player.body;
-      const wh = physics.world.castRay(ray, spec.range, true, undefined, undefined, undefined, ownBody);
+      const wh = physics.world.castRayAndGetNormal(ray, spec.range, true, undefined, undefined, undefined, ownBody);
       const physicsT = wh ? wh.timeOfImpact : spec.range;
       const blockT = physicsT;
       const vm = this.d.vehicles;
@@ -390,8 +411,8 @@ export class CombatSystem {
       const game = this.d.hunt ? this.d.hunt(this.start.x + o0.x, this.start.y + (o0.y || 0), this.start.z + o0.z, d.x, d.y, d.z, nearT) : null;
       if (game) {
         this.end.copy(this.start).addScaledVector(d, game.t);
-        this.effects.tracer(this.muzzle, this.end);
-        this.effects.hitPuff(this.end);
+        this.effects.hitPuff(this.end, d);
+        this.audio.hit('flesh', game.t);
         anyHit = true;
         if (game.kill(spec.damage)) {
           anyKill = true;
@@ -401,19 +422,21 @@ export class CombatSystem {
       }
       const targetT = useOcc ? occ!.t : ph ? ph.t : blockT;
       this.end.copy(this.start).addScaledVector(d, targetT);
-      this.effects.tracer(this.muzzle, this.end);
+      // (no tracer: a real bullet cannot be seen)
       if (useOcc && occ) {
         anyHit = true;
-        this.effects.hitPuff(this.end);
-        vm!.shootOccupant(occ.vehicle, occ.person, spec.damage, occ.head);
+        this.effects.hitPuff(this.end, d);
+        this.audio.hit('flesh', targetT);
+        vm!.shootOccupant(occ.vehicle, occ.person, spec.damage * PLAYER_DAMAGE_SCALE, occ.head);
         if (occ.person.dead) {
           anyKill = true;
           this.kills++;
         }
       } else if (ph) {
         anyHit = true;
-        this.effects.hitPuff(this.end);
-        const died = people.damage(ph.person, spec.damage, ph.head, true);
+        this.effects.hitPuff(this.end, d);
+        this.audio.hit('flesh', targetT);
+        const died = people.damage(ph.person, spec.damage * PLAYER_DAMAGE_SCALE, ph.head, true, d);
         if (died) {
           anyKill = true;
           this.kills++;
@@ -423,10 +446,17 @@ export class CombatSystem {
         }
       } else if (wh) {
         this.effects.impact(this.end, hv ? 0xffd27a : undefined);
+        this.effects.bulletHole(this.end, wh.normal);
+        if (i === 0) this.audio.hit(hv ? 'metal' : 'ground', targetT);
         if (hv) hv.shot(spec.damage, true);
       }
     }
-    this.effects.muzzleFlash(this.muzzle);
+    this.effects.muzzleFlash(this.muzzle, FLASH_SIZE[this.weapon] ?? 1);
+    // recoil (less while aiming / crouched behind the sights), with a little random sideways kick
+    const kick = (RECOIL[this.weapon] ?? 0.01) * (aiming ? 0.65 : 1);
+    this.recoil += kick;
+    orbit.yaw += (Math.random() - 0.5) * kick * 0.5;
+
     if (!player.inVehicle) player.model.kick(spec.pellets > 1 ? 1.6 : Math.min(1.3, 0.5 + spec.damage / 50));
     this.audio.shot(this.weapon, 0);
     // the shot is a crime in the eyes of everybody close by: they run / armed people shoot back

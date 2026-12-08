@@ -15,7 +15,7 @@ export interface EngineSpec {
   launchRpm?: number;
 }
 
-export type VehicleId = 'sedan' | 'jeep' | 'hypercar' | 'evhypar' | 'evbike' | 'rickshaw' | 'auto' | 'bus' | 'tank' | 'tractor' | 'combine' | 'pickup' | 'suprim' | 'truck' | 'tanker' | 'ambulance';
+export type VehicleId = 'sedan' | 'jeep' | 'hypercar' | 'evhypar' | 'evbike' | 'rickshaw' | 'auto' | 'bus' | 'tank' | 'tractor' | 'combine' | 'pickup' | 'suprim' | 'truck' | 'tanker' | 'ambulance' | 'firetruck';
 
 /** One wheel of the raycast vehicle. `drive` = share of the drive force, `side` = track side for skid steering (+1 left, -1 right). */
 export interface WheelDef {
@@ -902,8 +902,20 @@ export const AMBULANCE: VehicleSpec = {
   fragile: 0.5,
 };
 
+/**
+ * FIRE ENGINE (Roktim 2026-12-07 "fire gari banaw, agun lagle fire gari ase agun nivabe"): the fire service truck that comes to a burning vehicle
+ * (src/emergency/EmergencyServices.ts). Pickup chassis with a red equipment body, roller-shutter lockers, a roof ladder, a water cannon and a light bar.
+ */
+export const FIRETRUCK: VehicleSpec = {
+  ...AMBULANCE,
+  id: 'firetruck',
+  nameBn: 'ফায়ার সার্ভিসের গাড়ি',
+  mass: 4200,
+  look: { kind: 'pickup', body: 0xc8161d, accent: 0xf2f2f2 },
+};
+
 // the farm vehicles come LAST: scripts/vehicle-test.ts places every vehicle by its index in this object, so the older ones must keep their index
-export const SPECS: Record<VehicleId, VehicleSpec> = { sedan: SEDAN, jeep: JEEP, hypercar: HYPERCAR, evhypar: EVHYPAR, evbike: EVBIKE, rickshaw: RICKSHAW, auto: AUTO, bus: BUS, tank: TANK, tractor: TRACTOR, combine: COMBINE, pickup: PICKUP, suprim: SUPRIM, truck: TRUCK, tanker: TANKER, ambulance: AMBULANCE };
+export const SPECS: Record<VehicleId, VehicleSpec> = { sedan: SEDAN, jeep: JEEP, hypercar: HYPERCAR, evhypar: EVHYPAR, evbike: EVBIKE, rickshaw: RICKSHAW, auto: AUTO, bus: BUS, tank: TANK, tractor: TRACTOR, combine: COMBINE, pickup: PICKUP, suprim: SUPRIM, truck: TRUCK, tanker: TANKER, ambulance: AMBULANCE, firetruck: FIRETRUCK };
 
 
 /**
@@ -928,6 +940,7 @@ export const SPEED_BOOST: Record<VehicleId, number> = {
   truck: 1.7,
   tanker: 1.72, // jeep base x 1.72 -> ~200 km/h (checked by scripts/tanker-test.ts)
   ambulance: 1.5,
+  firetruck: 1.3,
 };
 
 /**

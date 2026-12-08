@@ -48,6 +48,8 @@ export class HUD {
   private vignette = document.createElement('div');
   private hitMark = document.createElement('div');
   private ring = document.createElement('div');
+  private ticks: HTMLDivElement[] = [];
+  private bloomGap = -1;
   private starsShown = -1;
   private hitTimer = 0;
   /** Settings menu: what stays on the screen all the time (see HudSettings). */
@@ -201,10 +203,20 @@ export class HUD {
       pointerEvents: 'none', zIndex: '12',
     });
     this.hitMark.innerHTML = '<svg viewBox="0 0 26 26" width="26" height="26" stroke-linecap="round"><path d="M4 4l7 7M22 4l-7 7M4 22l7-7M22 22l-7-7" stroke="currentColor" stroke-width="2.6"/></svg>';
+    // REAL CROSSHAIR (2026-12-08): four thin ticks round a centre dot; they spread out with every shot (recoil) and close in again
     Object.assign(this.ring.style, {
-      position: 'fixed', left: '50%', top: '50%', width: '22px', height: '22px', margin: '-11px 0 0 -11px', borderRadius: '50%',
-      border: '2px solid rgba(255,255,255,0.9)', boxShadow: '0 0 0 1px rgba(0,0,0,0.5)', display: 'none', pointerEvents: 'none', zIndex: '10',
+      position: 'fixed', left: '50%', top: '50%', width: '0', height: '0', display: 'none', pointerEvents: 'none', zIndex: '10',
     });
+    const tick = (w: number, h: number): HTMLDivElement => {
+      const t = document.createElement('div');
+      Object.assign(t.style, { position: 'absolute', width: `${w}px`, height: `${h}px`, margin: `${-h / 2}px 0 0 ${-w / 2}px`, left: '0', top: '0',
+        background: 'rgba(255,255,255,0.92)', boxShadow: '0 0 0 1px rgba(0,0,0,0.45)', willChange: 'transform' });
+      this.ring.appendChild(t);
+      return t;
+    };
+    tick(3, 3).style.borderRadius = '50%';
+    this.ticks = [tick(2, 8), tick(2, 8), tick(8, 2), tick(8, 2)];
+    this.setBloom(0);
 
     parent.append(this.vignette, this.cross, this.ring, this.hitMark, this.play, this.spinner, this.marker, this.area, this.weaponChip, this.stars);
   }
@@ -262,7 +274,19 @@ export class HUD {
       : `<span style="color:${low ? '#ff6b5b' : '#fff'}">${bnNum(mag)}</span><span style="opacity:.65;font-size:15px"> / ${reserveLabel}</span>`;
   }
 
-  /** Gun drawn: ring crosshair instead of the dot. */
+  /** Crosshair spread: `recoil` = the recoil still climbing (rad); the ticks move out with it. */
+  setBloom(recoil: number): void {
+    const gap = Math.round(6 + Math.min(26, recoil * 700));
+    if (gap === this.bloomGap) return;
+    this.bloomGap = gap;
+    const [u, d, l, r] = this.ticks;
+    u.style.transform = `translateY(${-gap - 4}px)`;
+    d.style.transform = `translateY(${gap + 4}px)`;
+    l.style.transform = `translateX(${-gap - 4}px)`;
+    r.style.transform = `translateX(${gap + 4}px)`;
+  }
+
+  /** Gun drawn: the four-tick gun crosshair instead of the dot. */
   setAimMode(on: boolean): void {
     this.aimOn = on;
     this.applyCross();

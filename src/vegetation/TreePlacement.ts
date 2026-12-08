@@ -4,6 +4,7 @@ import { townBuiltAt } from '../bogura/town/TownBlock';
 import { Land, landAt, landBlocked, onHouse } from '../bogura/land/Land';
 import { boguraGreenCharLand, boguraWaterAt, makeWaterHit, type WaterHit } from '../bogura/water/BoguraWater';
 import { roadsideTrees } from '../bogura/RoadsideTrees';
+import { railKeepClear } from '../bogura/RailRoute';
 import { inPark, parkTreesInChunk } from '../park/CentralPark';
 import { hkLoopTrees, inHkGarden, inHkInfield } from '../roads/ring/HkInfieldData';
 import { hkFrame, hkRamps } from '../roads/ring/HkRamps';
@@ -200,7 +201,7 @@ export class TreePlacer {
   }
 
   private nearRoad(x: number, z: number): boolean {
-    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5) || nearFleet(x, z) || landBlocked(x, z) || townBuiltAt(x, z, 2) || this.onEvcPlace(x, z); // OUR BOGURA: the OSM roads + the real areas + the town buildings + the EVCity places
+    if (Config.bogura.enabled) return onOsmRoad(x, z, 2.5) || nearFleet(x, z) || landBlocked(x, z) || townBuiltAt(x, z, 2) || this.onEvcPlace(x, z) || railKeepClear(x, z); // OUR BOGURA (+ railway bed / stations): the OSM roads + the real areas + the town buildings + the EVCity places
     // STAGE 12: nothing grows in the railway corridor (embankment / cutting slopes, viaduct footprint, railway land)
     if (this.gen.railForm.inCorridor(x, z, 3)) return true;
     if (inPark(x, z, 1)) return true; // the Central station park has its own planted trees (parkTreesInChunk)

@@ -22,7 +22,7 @@ function birdLeg(key: string, hipY: number, up: number, lo: number, w: number, c
   mesh(hip, cachedGeo(`${key}:thigh`, () => tint(hang(loft([{ z: 0, w: w * 1.8, h: w * 1.8 }, { z: up, w, h: w }], { seg: 6, shade: 0 })), col)), acc);
   mesh(knee, cachedGeo(`${key}:shank`, () => {
     const parts: THREE.BufferGeometry[] = [tint(hang(loft([{ z: 0, w, h: w }, { z: lo, w: w * 0.85, h: w * 0.85 }], { seg: 6, shade: 0 })), col)];
-    if (webbed) parts.push(ball(w * 5, w * 0.5, w * 6.5, 0, -lo, w * 3.5, col));
+    if (webbed) parts.push(ball(w * 3.2, w * 0.45, w * 4.2, 0, -lo, w * 2.4, col));
     else for (const a of [-0.5, 0, 0.5]) parts.push(place(spike(w * 0.7, w * 0.7, w * 5, col, 4), 0, -lo, 0, Math.PI / 2, a * 0.8, 0), place(spike(w * 0.6, w * 0.6, w * 2.5, col, 4), 0, -lo, 0, -Math.PI / 2, 0, 0));
     return merge(parts);
   }), acc);

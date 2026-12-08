@@ -11,7 +11,12 @@ export interface GotoPlace {
   group?: string;
   /** runs after a successful jump (the Real Site Visit buttons open the tour menu here) */
   after?: () => void;
+  /** extra search words (Bangla + English spellings) for the search box */
+  keys?: string;
 }
+
+/** lower-case, letters / digits only (Bangla kept), for the search box */
+const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9\u0980-\u09ff]+/g, '');
 
 /**
  * "0" key: a small box asks for X and Y (map metres, X = east, Y = north; Z is the height: Roktim's axes) - inside, world x = X, z = -Y and `onGo(x, z)` takes the player there.
@@ -30,6 +35,8 @@ export class GotoPanel {
   private selUnion = document.createElement('select');
   private centreNote = document.createElement('div');
   private unionList: AdminPlace[] = [];
+  private inQ = document.createElement('input');
+  private entries: { btn: HTMLButtonElement; hay: string; searchOnly: boolean; head: HTMLElement; grid: HTMLElement; members: HTMLButtonElement[] }[] = [];
 
   constructor(
     parent: HTMLElement,
@@ -147,21 +154,52 @@ export class GotoPanel {
     btns.append(mk('বন্ধ করুন', false, () => this.close()), mk('যান', true, () => this.go()));
 
     this.panel.append(title, sub);
-    if (this.places.length) {
+    // search box: type a place name (Bangla or English), Enter = the first match
+    Object.assign(this.inQ.style, {
+      display: 'block', width: '100%', boxSizing: 'border-box', margin: '2px 0 12px', padding: '11px 14px', borderRadius: '12px',
+      border: '1px solid #ffd21f', background: 'rgba(255,210,31,.1)', color: '#fff', font: `600 16px ${UI_FONT}`, outline: 'none',
+    });
+    this.inQ.type = 'text';
+    this.inQ.autocomplete = 'off';
+    this.inQ.spellcheck = false;
+    this.inQ.placeholder = '🔍 জায়গা খুঁজুন: সাতমাথা, hospital, airport, মহাস্থান...';
+    this.inQ.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+        e.preventDefault();
+        const first = this.entries.find((q) => q.btn.style.display !== 'none');
+        if (first) first.btn.click();
+        else this.fail('এই নামে কোনো জায়গা পাওয়া যায়নি।');
+      } else if (e.code === 'Escape') { e.preventDefault(); this.close(); }
+    });
+    this.inQ.addEventListener('keyup', (e) => e.stopPropagation());
+    this.inQ.addEventListener('input', () => this.filter());
+    this.panel.appendChild(this.inQ);
+
+    // thanas + unions are search-only entries (they stay hidden until something is typed)
+    const all: (GotoPlace & { searchOnly?: boolean })[] = [...this.places];
+    if (Config.bogura.enabled) {
+      for (const t of thanaList()) {
+        all.push({ label: `${t.name} থানা`, x: t.x, z: t.z, group: 'থানা / ইউনিয়ন', keys: `${t.name} thana upazila`, searchOnly: true });
+        for (const u of unionsOf(t.index)) all.push({ label: `${u.name} (${t.name})`, x: u.x, z: u.z, group: 'থানা / ইউনিয়ন', keys: `${u.name} union`, searchOnly: true });
+      }
+    }
+    if (all.length) {
       const quick = document.createElement('div');
       quick.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-bottom:16px;max-height:42vh;overflow-y:auto;padding-right:4px;';
       const groups: string[] = [];
-      for (const p of this.places) if (!groups.includes(p.group ?? '')) groups.push(p.group ?? '');
+      for (const p of all) if (!groups.includes(p.group ?? '')) groups.push(p.group ?? '');
       for (const gname of groups) {
+        const head = document.createElement('div');
         if (gname) {
-          const qt = document.createElement('div');
-          qt.textContent = gname;
-          qt.style.cssText = 'font-size:13px;font-weight:700;color:rgba(255,255,255,.8);margin-top:6px;';
-          quick.appendChild(qt);
+          head.textContent = gname;
+          head.style.cssText = 'font-size:13px;font-weight:700;color:rgba(255,255,255,.8);margin-top:6px;';
+          quick.appendChild(head);
         }
         const grid = document.createElement('div');
         grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;';
-        for (const p of this.places.filter((q) => (q.group ?? '') === gname)) {
+        const members: HTMLButtonElement[] = [];
+        for (const p of all.filter((q) => (q.group ?? '') === gname)) {
           const b = document.createElement('button');
           b.type = 'button';
           b.textContent = p.label;
@@ -173,15 +211,19 @@ export class GotoPanel {
             const err = this.onGo(p.x, p.z);
             if (err) this.fail(err);
             else {
+              this.toast(`📍 ${p.label}`);
               this.close(true);
               p.after?.();
             }
           });
           grid.appendChild(b);
+          members.push(b);
+          this.entries.push({ btn: b, hay: norm(`${p.label} ${p.keys ?? ''} ${gname}`), searchOnly: !!p.searchOnly, head, grid, members });
         }
         quick.appendChild(grid);
       }
       this.panel.appendChild(quick);
+      this.filter();
     }
     this.panel.append(menus, row, this.note, btns);
     this.overlay.appendChild(this.panel);
@@ -204,7 +246,10 @@ export class GotoPanel {
     if (document.pointerLockElement) document.exitPointerLock(); // the mouse is needed for the boxes
     this.inX.value = '';
     this.inZ.value = '';
-    if (Config.bogura.enabled) this.selThana.focus();
+    this.inQ.value = '';
+    this.filter();
+    if (this.entries.length) this.inQ.focus();
+    else if (Config.bogura.enabled) this.selThana.focus();
     else {
       this.inX.focus();
       this.inX.select();
@@ -215,6 +260,7 @@ export class GotoPanel {
     this.overlay.style.display = 'none';
     this.inX.blur();
     this.inZ.blur();
+    this.inQ.blur();
     if (relock) this.relock();
   }
 
@@ -268,6 +314,21 @@ export class GotoPanel {
     const err = this.onGo(v[0], v[1]);
     if (err) return this.fail(err);
     this.close(true);
+  }
+
+  /** Show the buttons that match the search box (empty box: the quick places only). */
+  private filter(): void {
+    const words = this.inQ.value.split(/\s+/).map(norm).filter(Boolean);
+    for (const e of this.entries) {
+      const ok = words.length ? words.every((w) => e.hay.includes(w)) : !e.searchOnly;
+      e.btn.style.display = ok ? '' : 'none';
+    }
+    for (const e of this.entries) {
+      const any = e.members.some((b) => b.style.display !== 'none');
+      e.grid.style.display = any ? 'grid' : 'none';
+      e.head.style.display = any ? '' : 'none';
+    }
+    this.note.style.display = 'none';
   }
 
   private fail(text: string): void {

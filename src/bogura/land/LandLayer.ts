@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type { PhysicsWorld } from '../../physics/PhysicsWorld';
+import { railDistance, stationList } from '../RailRoute';
 import { LAND_HOUSES, landPatches, type LandHouse, type LandPatch } from './Land';
 import { ensureRoadLift, roadLiftAt } from '../RoadLift';
 
@@ -337,7 +338,13 @@ export class LandLayer {
     const body = world.createRigidBody(R.RigidBodyDesc.fixed().setTranslation(-o.x, 0, -o.z));
     this.bodies.push(body);
     const sink = new NullMesher();
+    const stations = stationList();
     LAND_HOUSES.forEach((q, i) => {
+      // no house on the railway: keep the track + its slopes clear (6 m from the centre line plus the house's half size)
+      const rd = railDistance(q.x, q.z);
+      if (rd < 6 + Math.hypot(q.L, q.D) / 2) return;
+      // and none on a station's platforms / buildings (rail-kit stations reach ~40 m from the track, 300 m long at most)
+      if (rd < 45 && stations.some((st) => Math.hypot(st.x - q.x, st.z - q.z) < 175)) return;
       const r = this.emitHouse(sink as unknown as Mesher, q, i, false);
       const hh = (r.roofTop - r.base) / 2;
       const a = -Math.atan2(q.s, q.c); // three.js y rotation that turns local +x onto the house's long axis

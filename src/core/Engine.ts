@@ -5,6 +5,11 @@ import { ensureRoadLift } from '../bogura/RoadLift';
 import { OsmRoadLayer } from '../bogura/OsmRoadLayer';
 import { CoordHud } from '../ui/CoordHud';
 import { RailTrackLayer } from '../bogura/RailTrackLayer';
+import { evcPlaceOf } from '../bogura/EvcPlaces';
+import { BoguraTrains } from '../bogura/BoguraTrains';
+import { AnimalCallDriver } from '../audio/AnimalSounds';
+import { AmbientNature } from '../audio/AmbientNature';
+import { townBuiltAt } from '../bogura/town/TownBlock';
 import * as THREE from 'three';
 import { bootMark } from './BootTimer';
 import { Q, DynamicResolution, SlowDeviceWatch, currentChoice } from './Quality';
@@ -27,7 +32,8 @@ import { HelicopterBombs } from '../combat/HelicopterBombs';
 import { Explosions } from '../combat/Explosions';
 import { TankCannon } from '../combat/TankCannon';
 import { TreeDestruction } from '../vegetation/TreeDestruction';
-import { setTreeShadows } from '../vegetation/TreeChunkBuilder';
+import { setTreeShadows, updateTreeLod } from '../vegetation/TreeChunkBuilder';
+import { DetailCull } from './DetailCull';
 import { BusStops } from '../traffic/BusStops';
 import { BirdManager } from '../birds';
 import { AnimalManager } from '../animals';
@@ -77,6 +83,8 @@ import { VoiceManager } from '../audio/VoiceManager';
 import { Fishing } from '../hunting/Fishing';
 import { ArmyGarrison } from '../army/ArmyGarrison';
 import { StreetVoices } from '../audio/StreetVoices';
+import { EmergencyServices } from '../emergency/EmergencyServices';
+import { ShipPilot } from '../ships/ShipPilot';
 import { Environment, LighthouseLight, StreetLights } from '../environment';
 import { RingStructureLayer } from '../roads/ring/RingStructureLayer';
 import { RoadCentreLayer } from '../roads/debug/RoadCentreLayer';
@@ -255,6 +263,10 @@ export class Engine {
   readonly garrison: ArmyGarrison;
   /** People near the player talk (browser speech, own voice per person). */
   private streetVoices!: StreetVoices;
+  /** Ambulance for the dead, fire engine for burning vehicles (src/emergency). */
+  private emergency!: EmergencyServices;
+  /** Board and steer a launch / cargo vessel / country boat on the Jamuna. */
+  private shipPilot!: ShipPilot;
   /** The start point (the mall doorway, world x / z) and the unit vector pointing out of the mall. */
   readonly startPoint: { x: number; z: number; ux: number; uz: number };
   /** City Mall next to the spawn point: walk in and shop (products open the live shop in a new tab). */
@@ -325,6 +337,16 @@ export class Engine {
   private readonly coordPos = new THREE.Vector3();
   private bogRoads: OsmRoadLayer | null = null;
   private bogRail: RailTrackLayer | null = null;
+  private bogTrains: BoguraTrains | null = null;
+  /** Cow, goat, dog, cat, hen, duck, crow and bird calls (synthesised, AnimalSounds.ts). */
+  private animalCalls = new AnimalCallDriver();
+  private callRight = new THREE.Vector3();
+  /** Always-on soft nature sound: air, leaves, distant birds, crickets, frogs (AmbientNature.ts). */
+  private nature = new AmbientNature();
+  private natureWet = false;
+  private natureTown = 0;
+  private natureCheck = 0;
+  private natureSample = { h: 0, water: NaN } as unknown as Parameters<typeof this.world.terrain.sample>[2];
   /** OUR BOGURA: the real land patches (fields, ponds, houses) read from satellite screenshots */
   private bogLand: LandLayer | null = null;
   private trainBoard: StationBoard;
@@ -368,6 +390,8 @@ export class Engine {
   private shadows!: ShadowManager;
   /** Auto class only: remembers a PC that is too slow even at the lowest settings (next start uses the lighter class). */
   private slowWatch: SlowDeviceWatch | null = null;
+  /** PHONE PERF: small parts of far models (DetailCull.ts). */
+  private detailCull!: DetailCull;
 
   /**
    * Starts the downloads that do not need the page: Rapier WASM (a separate .wasm file, streamed), the Bangla fonts (the mall's canvas signs need them)
@@ -401,6 +425,7 @@ export class Engine {
   ) {
     bootMark('constructor start (renderer next)');
     // --- rendering ---
+    this.detailCull = new DetailCull(this.scene);
     this.renderer = new THREE.WebGLRenderer({ antialias: Q.antialias, powerPreference: Q.powerPreference });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, Q.maxDpr));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
@@ -469,6 +494,7 @@ export class Engine {
       this.bogAreas = new AreaLayer(this.world.root, physics, this.world.origin.origin);
       this.bogRoads = new OsmRoadLayer(this.world.root, ground, physics, this.world.origin.origin);
       this.bogRail = new RailTrackLayer(this.world.root, ground);
+      this.bogTrains = new BoguraTrains(this.world.root, ground);
       this.bogLand = new LandLayer(this.world.root, physics, this.world.origin.origin, ground);
     }
     this.trainBoard = new StationBoard(this.trains.fleet, this.rail);
@@ -923,6 +949,12 @@ export class Engine {
     });
     this.spawnBoats();
     this.ships = new ShipManager({ root: this.world.root, physics, origin: this.world.origin, player: this.player, toast: (t) => this.toast.show(t, 3600) }); // the port's ships: the passenger ferry and the container ship sail in, berth at the container quay, sail out
+    this.shipPilot = new ShipPilot({
+      river: () => this.ships.river, input: this.input, player: this.player, ground: (x, z) => this.world.terrain.heightAt(x, z),
+      canBoard: () => this.player.active && !this.player.inVehicle && !this.cameraController.isFreeFly && !this.vehicles.driver && !this.helis.pilot && !this.boats.skipper && !this.trainRider.riding && !this.anyJetRiding,
+      prompt: (t) => this.ridePrompt.set(t), toast: (t, ms) => this.toast.show(t, ms ?? 3000),
+      onRide: (on) => (on ? this.orbit.setTarget(this.player, 45, 15, 180) : this.orbit.setTarget(this.player, Config.orbit.distance, Config.orbit.minDistance, Config.orbit.maxDistance)),
+    });
     this.lakeTree = new LakeTree(this.world.root, this.world.terrain);
 
     this.birds = new BirdManager(this.world.root, this.world.terrain, this.world.seed.value);
@@ -939,6 +971,12 @@ export class Engine {
       busy: () => this.voice.busy,
       muted: () => this.voice.isMuted,
       show: (t) => this.toast?.show(t, 2800),
+    });
+    this.emergency = new EmergencyServices({
+      vehicles: this.vehicles, people: this.people, terrain: this.world.terrain, root: this.world.root,
+      playerWorld: (out) => this.controlledWorld(out), toast: (t, ms) => this.toast?.show(t, ms ?? 2600),
+      hospital: { x: -1876, z: 2428 }, // Shaheed Ziaur Rahman Medical College
+      origin: () => this.world.origin.origin,
     });
     bootMark('boats');
     this.trainAnnouncer = new TrainAnnouncer(this.trains.fleet, this.rail, (key, text) => this.voice.speakAnnouncement(key, text));
@@ -1163,7 +1201,7 @@ export class Engine {
       if (err) this.toast.show(err, 4000);
     }
     this.input.enterAsF = !this.race.startPromptShown; // Enter = F (get in / out), except at the race start where Enter starts the race
-    if (!this.trainRider.handleKeys() && !this.playerJet.handleKeys() && !this.playerPlane.handleKeys() && !this.planeRider.handleKeys() && !this.boats.handleKeys() && !this.helis.handleKeys()) this.vehicles.handleKeys();
+    if (!this.shipPilot.handleKeys() && !this.trainRider.handleKeys() && !this.playerJet.handleKeys() && !this.playerPlane.handleKeys() && !this.planeRider.handleKeys() && !this.boats.handleKeys() && !this.helis.handleKeys()) this.vehicles.handleKeys();
     // P (while driving): camera at the driver's real eye position, P again: back to the chase camera. P (on foot): the player's own eyes (first person), P again: back to the orbit camera
     if (this.input.wasPressed('KeyP')) {
       if (this.fpActive) this.setFirstPerson(false);
@@ -1237,6 +1275,7 @@ export class Engine {
     this.helis.update(dt, alpha, this.world.playerWorld);
     this.boats.update(dt, alpha, this.world.playerWorld);
     this.ships.update(dt, alpha, this.world.playerWorld);
+    this.shipPilot.update(dt);
     this.helicopterBombs.update(dt);
     const canShoot = this.player.active && !this.cameraController.isFreeFly && this.input.gameplayActive && this.player.ready && !this.player.swimming;
     this.mall.update(dt);
@@ -1250,6 +1289,11 @@ export class Engine {
     this.army.update();
     this.garrison.update(dt);
     this.streetVoices.update(dt);
+    this.emergency.update(dt);
+    if (this.bogTrains) {
+      const cx = this.camera.position.x + this.world.origin.origin.x, cz = this.camera.position.z + this.world.origin.origin.z;
+      this.bogTrains.update(dt, cx, cz);
+    }
     this.farm.update(dt);
     this.combat.update(dt, canShoot && !this.vehicles.playerTank && !this.mall.inside); // in the tank the left mouse button fires the cannon instead
     this.tankCannon.update(dt, canShoot && !this.mall.inside);
@@ -1275,6 +1319,36 @@ export class Engine {
     this.world.update(dt, this.time.elapsed, this.camera, this.cameraController.isFreeFly);
     this.birds.update(dt, this.time.elapsed, this.world.playerWorld);
     this.animals.update(dt, this.time.elapsed, this.world.playerWorld);
+    {
+      const o = this.world.origin.origin, c = this.camera.position;
+      const lx = c.x + o.x, ly = c.y + (o.y ?? 0), lz = c.z + o.z;
+      this.callRight.setFromMatrixColumn(this.camera.matrixWorld, 0);
+      this.animalCalls.update(dt, lx, ly, lz, this.callRight.x, this.callRight.z, this.environment.hours, this.animals.animals,
+        (fn) => this.birds.forEachNear(lx, ly, lz, 160, fn));
+      // nature bed: every 2 s look for water and town around the listener
+      this.natureCheck -= dt;
+      if (this.natureCheck <= 0) {
+        this.natureCheck = 2;
+        let wet = false;
+        for (let k = 0; k < 6 && !wet; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          this.world.terrain.sample(lx + Math.cos(a) * 45, lz + Math.sin(a) * 45, this.natureSample);
+          const sw = this.natureSample as unknown as { h: number; water: number };
+          if (!Number.isNaN(sw.water) && sw.water - sw.h > 0.3) wet = true;
+        }
+        this.natureWet = wet;
+        let tn = 0;
+        if (Config.bogura.enabled) for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; if (townBuiltAt(lx + Math.cos(a) * 40, lz + Math.sin(a) * 40, 4)) tn++; }
+        this.natureTown = tn / 8;
+      }
+      this.nature.update(dt, this.environment.hours, {
+        indoor: this.mall.inside || this.library.inside,
+        inVehicle: this.player.inVehicle || !!this.vehicles.driver || !!this.helis.pilot || this.anyJetRiding || this.trainRider.riding || this.planeRider.riding,
+        rain: this.weather.intensity,
+        nearWater: this.natureWet,
+        town: this.natureTown,
+      });
+    }
     if (this.input.wasPressed('KeyK')) this.fishing.press(!this.player.inVehicle && !this.player.swimming && !this.vehicles.driver && !this.helis.pilot && !this.boats.skipper);
     if (this.fishing.active && (this.player.horizSpeed > 1.5 || this.player.inVehicle || this.player.swimming)) this.fishing.stop();
     this.fishing.update(dt, this.time.elapsed);
@@ -1386,6 +1460,8 @@ export class Engine {
 
     // the few road mirrors nearest to the camera draw the real scene (a small extra render each, before the main picture)
 
+    this.detailCull.update(dt, this.camera.position); // PHONE PERF: small parts of far cars / buses not drawn
+    updateTreeLod(this.camera.position); // PHONE PERF: near trees detailed, far trees in the same near chunks cheap
     const shadowEvery = this.shadows.interval;
     if (shadowEvery > 1) {
       // low shadow level: the sun shadow map is redrawn only every n-th frame (the shadow box still follows the camera in texel steps)
@@ -1680,8 +1756,31 @@ export class Engine {
   }
 
   /** Quick buttons of the 0-key box (none yet: Bogura places come later). */
-  private gotoPlaces(): { label: string; x: number; z: number; group?: string; after?: () => void }[] {
-    return [];
+  private gotoPlaces(): { label: string; x: number; z: number; group?: string; after?: () => void; keys?: string }[] {
+    if (!Config.bogura.enabled) return [];
+    const ev = (k: string): { x: number; z: number } => { const p = evcPlaceOf(k); return p ? { x: p.X, z: -p.Y } : { x: 0, z: 0 }; };
+    const G = 'গুরুত্বপূর্ণ জায়গা';
+    const out: { label: string; x: number; z: number; group?: string; keys?: string }[] = [
+      { label: 'সাতমাথা (শহরের কেন্দ্র)', x: -30, z: 10, keys: 'satmatha shatmatha town centre center shohor bogura' },
+      { label: 'শহীদ জিয়াউর রহমান মেডিকেল হাসপাতাল', x: -1876, z: 2428, keys: 'hospital haspatal szmc medical shaheed ziaur rahman' },
+      { label: 'বগুড়া রেলওয়ে স্টেশন', x: -630, z: -60, keys: 'railway station rail train station istishon' },
+    ];
+    try {
+      const c = this.airplanes.airport('old').curb;
+      out.push({ label: 'বগুড়া বিমানবন্দর (প্লেন, ফাইটার)', x: c.x, z: c.z, keys: 'airport biman bondor plane fighter erulia' });
+    } catch { /* no old airport */ }
+    const m = ev('airportMil'), a = ev('army'), ml = ev('mall'), lb = ev('library'), th = ev('thana');
+    out.push(
+      { label: 'সামরিক বিমানঘাঁটি', x: m.x, z: m.z + 60, keys: 'military airport air base biman ghati army jet' },
+      { label: 'মাঝিরা সেনানিবাস (আর্মি ক্যাম্প)', x: a.x, z: a.z, keys: 'army camp cantonment majhira senanibash military' },
+      { label: 'সিটি মল (বনানী)', x: ml.x, z: ml.z, keys: 'mall city mall market shopping banani' },
+      { label: 'লাইব্রেরি ও এডওয়ার্ড পার্ক', x: lb.x, z: lb.z, keys: 'library edward park pathagar' },
+      { label: 'পুলিশ লাইন্স থানা', x: th.x, z: th.z, keys: 'police thana police lines' },
+      { label: 'যমুনা ঘাট (সারিয়াকান্দি, জাহাজ)', x: 20457, z: -5793, keys: 'jamuna ghat river nodi ship jahaj sariakandi kalitola' },
+      { label: 'মহাস্থানগড়', x: -2976, z: -12530, keys: 'mahasthangarh mohasthan garh history' },
+      { label: 'গোকুল মেধ (বেহুলার বাসর ঘর)', x: -520, z: -9015, keys: 'gokul medh behula basor ghor' },
+    );
+    return out.map((p) => ({ ...p, group: G }));
   }
 
   /** Put the boats on water: the nearest deep water to the spawn point, and the first big lake (if it is a different place). */
@@ -1992,6 +2091,9 @@ export class Engine {
     this.bogAreas?.dispose();
     this.bogRoads?.dispose();
     this.bogRail?.dispose();
+    this.bogTrains?.dispose();
+    this.animalCalls.dispose();
+    this.nature.dispose();
     this.bogLand?.dispose();
     this.hkGarden.dispose();
     this.trains.dispose();

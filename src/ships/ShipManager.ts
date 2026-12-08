@@ -61,7 +61,7 @@ const wrapAngle = (a: number): number => {
 export class ShipManager {
   private calls: Call[] = [];
   /** OUR BOGURA: river traffic on the Jamuna */
-  private river: RiverShips | null = null;
+  river: RiverShips | null = null;
   private time = 0;
   private tmp = new THREE.Vector3();
 

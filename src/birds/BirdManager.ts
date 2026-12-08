@@ -328,6 +328,17 @@ export class BirdManager {
     this.kills++;
   }
 
+  /** Flying birds (not shot down) within `maxD` m of (x, y, z): calls `fn(i, species, x, y, z)` for each (animal calls). */
+  forEachNear(x: number, y: number, z: number, maxD: number, fn: (i: number, kind: string, bx: number, by: number, bz: number) => void): void {
+    const m2 = maxD * maxD;
+    for (let i = 0; i < this.total; i++) {
+      if (this.down[i * 5 + 4] >= 0) continue;
+      const bx = this.pos[i * 3], by = this.pos[i * 3 + 1], bz = this.pos[i * 3 + 2];
+      const d2 = (bx - x) ** 2 + (by - y) ** 2 + (bz - z) ** 2;
+      if (d2 < m2) fn(i, this.slots[i].set.name, bx, by, bz);
+    }
+  }
+
   /** For tests / debug: world position of bird i. */
   positionOf(i: number, out: THREE.Vector3): THREE.Vector3 {
     const s = this.slots[i];

@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import type { TerrainGenerator } from '../terrain';
 import type { TerrainSample } from '../terrain/Lakes';
-import { BUILT_UP_KINDS, getWorldZoneAt } from '../city/WorldZones';
-import { seaIslandDefAt } from '../terrain/SeaIslands';
+import { BUILT_UP_KINDS, getWorldZoneAt as evcZoneAt, type WorldZone } from '../city/WorldZones';
+import { townBuiltAt } from '../bogura/town/TownBlock';
+import { seaIslandDefAt as evcIslandAt } from '../terrain/SeaIslands';
 import { BUILDING_PLACEMENTS, placementContains } from '../buildings/Placements';
 import { CityPlan } from '../city/CityPlan';
 import { Config } from '../core/Config';
+import { Land, LAND_HOUSES, landAt } from '../bogura/land/Land';
 import { FARM_INDEX, farmCovers } from '../farm/FarmFields';
 import type { Field } from '../farm/FarmPlan';
 import { TreePlacer } from '../vegetation/TreePlacement';
@@ -100,9 +102,28 @@ const POND_FISH: PondFish[] = [
   { w: 1, theme: [[0.6, 0.52, 0.4], [0.5, 0.45, 0.38]], pat: PAT.SPOTS, asp: [0.85, 0.7, 1.5] }, // catfish
 ];
 const POND_FISH_W = POND_FISH.reduce((a, f) => a + f.w, 0);
-const WORLD_LIMIT = 4700;
+/** OUR BOGURA: the whole district (80 km); EVCity: the old 4.7 km square. */
+const WORLD_LIMIT = Config.bogura.enabled ? 60000 : 4700;
+/**
+ * The EVCity world zones do not exist in OUR BOGURA (there every point read as 'sea', so the village animals never came):
+ * there the town's buildings are built-up land and everything else is open country.
+ */
+const BOG_FARM: { kind: WorldZone["kind"] } = { kind: "farmland" };
+const BOG_TOWN: { kind: WorldZone["kind"] } = { kind: "residential" };
+/** No EVCity sea islands in OUR BOGURA. */
+function seaIslandDefAt(x: number, z: number): ReturnType<typeof evcIslandAt> {
+  return Config.bogura.enabled ? null : evcIslandAt(x, z);
+}
+function getWorldZoneAt(x: number, z: number): { kind: WorldZone["kind"] } {
+  if (!Config.bogura.enabled) return evcZoneAt(x, z);
+  return townBuiltAt(x, z, 2) ? BOG_TOWN : BOG_FARM;
+}
 const SAFARI = { x: 3000 + Config.bogura.evcShift.x, z: 1900 + Config.bogura.evcShift.z, r: 800 };
 /** Real village houses (Placements.ts): the village animals live around them. */
+/** OUR BOGURA: the animals of a Bogura village and its fields, with how common each is. */
+const BOGURA_SP: Partial<Record<Species, number>> = { cow: 4, goat: 4, chicken: 4, dog: 3, duck: 2.5, cat: 1.5, buffalo: 1, sheep: 1, horse: 0.25, fox: 0.2 };
+const HOME_CELL = 100;
+const homeKey = (i: number, j: number): number => (i + 4000) * 8192 + (j + 4000);
 const VILLAGE_HOUSES = new Set(['mud-hut', 'bamboo-hut', 'house-tin', 'house-semi-pucca', 'village-bazaar']);
 
 const WALK4 = [0, Math.PI, Math.PI, 0];
@@ -121,6 +142,14 @@ export class AnimalManager {
   private jungleNear = 0;
   private fieldBuf: Field[] = [];
   private homes: { x: number; z: number; r: number }[];
+  private homeGrid = new Map<number, { x: number; z: number; r: number }[]>();
+  /** Homes whose cell lies within `r` m of (x, z). */
+  private homesNear(x: number, z: number, r: number): { x: number; z: number; r: number }[] {
+    const out: { x: number; z: number; r: number }[] = [];
+    const i0 = Math.floor((x - r) / HOME_CELL), i1 = Math.floor((x + r) / HOME_CELL), j0 = Math.floor((z - r) / HOME_CELL), j1 = Math.floor((z + r) / HOME_CELL);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = this.homeGrid.get(homeKey(i, j)); if (a) for (const h of a) out.push(h); }
+    return out;
+  }
   private spawnTimer = 0.2;
   private time = 0;
   private nextGroup = 1;
@@ -147,6 +176,15 @@ export class AnimalManager {
     this.s4 = terrain.makeSample();
     this.trees = new TreePlacer(terrain, new CityPlan(terrain.sites), seed); // the SAME forest field the tree chunks use
     this.homes = BUILDING_PLACEMENTS.filter((b) => VILLAGE_HOUSES.has(b.id)).map((b) => ({ x: b.x, z: b.z, r: Math.max(b.W, b.D) / 2 }));
+    // OUR BOGURA (2026-12-08): the real village houses of the land patches (30 000 tin / pucca houses) are the homes of the village animals
+    // (before, no cow, goat, dog, hen ... ever appeared in Bogura: the EVCity house list is empty there)
+    if (Config.bogura.enabled) for (const q of LAND_HOUSES) this.homes.push({ x: q.x, z: q.z, r: Math.max(q.L, q.D) / 2 });
+    for (const h of this.homes) {
+      const k = homeKey(Math.floor(h.x / HOME_CELL), Math.floor(h.z / HOME_CELL));
+      let a = this.homeGrid.get(k);
+      if (!a) this.homeGrid.set(k, (a = []));
+      a.push(h);
+    }
     const nFish = FISH_SCHOOLS * FISH_PER;
     this.fishMesh = new THREE.InstancedMesh(this.fishGeo, this.fishMat, nFish);
     this.fishMesh.frustumCulled = false;
@@ -202,7 +240,12 @@ export class AnimalManager {
     const h = s.h;
     if (wet && ((!Number.isNaN(s.water) && h < s.water + 0.25) || this.waterWithin(x, z, loose ? 18 : 12))) return 'wetland';
     const k = loose ? 1.8 : 1;
-    if (ok('village')) for (const hm of this.homes) if (Math.hypot(x - hm.x, z - hm.z) < hm.r + 55 * k) return 'village';
+    if (ok('village')) for (const hm of this.homesNear(x, z, 55 * k + 20)) if (Math.hypot(x - hm.x, z - hm.z) < hm.r + 55 * k) return 'village';
+    if (Config.bogura.enabled && ok('farm')) {
+      // OUR BOGURA: the real crop fields of the land patches (paddy, mustard)
+      const lc = landAt(x, z);
+      if (lc === Land.Field || lc === Land.Mustard) return 'farm';
+    }
     const fields = ok('farm') ? FARM_INDEX.near(x, z, 170, this.fieldBuf) : [];
     for (const f of fields) {
       const dx = x - f.cx, dz = z - f.cz, c = Math.cos(f.yaw), sn = Math.sin(f.yaw);
@@ -347,7 +390,7 @@ export class AnimalManager {
         return { x: f.cx + Math.cos(ang) * d, z: f.cz + Math.sin(ang) * d };
       }
     } else if (roll < 0.45) {
-      const near = this.homes.filter((h) => Math.hypot(h.x - px, h.z - pz) < NEAR_MAX + 60);
+      const near = this.homesNear(px, pz, NEAR_MAX + 60).filter((h) => Math.hypot(h.x - px, h.z - pz) < NEAR_MAX + 60);
       if (near.length) {
         const h = near[Math.floor(this.rnd() * near.length)];
         const ang = this.rnd() * Math.PI * 2, d = h.r + this.r(5, 32);
@@ -379,7 +422,9 @@ export class AnimalManager {
         const table = key === 'island' ? islandTable(seaIslandDefAt(cx, cz)?.kind) : key === 'forest' && this.trees.denseAt(cx, cz) >= 0.45 ? JUNGLE_HABITAT : HABITAT[key]; // dense jungle: richer wild table; island: the table of this kind of island
         if (!table) continue;
         for (const k of Object.keys(table) as Species[]) {
-          const def = SPECIES[k], w = table[k] ?? 0;
+          const def = SPECIES[k];
+          // OUR BOGURA: village animals only (no leopard, deer, peacock ... in a Bogura village), weighted like a real para
+          const w = Config.bogura.enabled ? (table[k] ? BOGURA_SP[k] ?? 0 : 0) : table[k] ?? 0;
           if (w <= 0 || this.count(k) >= this.capOf(def) || (onlyNew && this.count(k) > 0) || options.some((o) => o.sp === k)) continue;
           let wx = cx, wz = cz;
           if (key === 'wetland' && wetSpot) { wx = wetSpot.x; wz = wetSpot.z; }
@@ -410,7 +455,7 @@ export class AnimalManager {
         if (this.okCell(def, dx, dz, true)) { this.make(chosen.sp, dx, dz, this.rnd() * 6.28, grp); made++; }
       }
       if (made === 0) continue;
-      this.trySpawnHunter(chosen.sp, chosen.key, cx, cz);
+      if (!Config.bogura.enabled) this.trySpawnHunter(chosen.sp, chosen.key, cx, cz);
       return true;
     }
     return false;

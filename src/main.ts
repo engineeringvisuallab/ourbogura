@@ -60,6 +60,8 @@ Promise.all([prepared, splash.introDone])
     return engine;
   })
   .then((engine) => {
+    // Spoken English dialogues (text + voice, site-visit talks at the engineering sites): self-contained module, src/english
+    void import('./english').then((m) => m.installSpokenEnglish(engine)).catch((e) => console.warn('[english]', e));
     // Dev only: handy in the browser console, e.g. __engine.camera.position.set(0, 300, 0)
     if (import.meta.env.DEV) (window as unknown as { __engine: Engine }).__engine = engine;
   })

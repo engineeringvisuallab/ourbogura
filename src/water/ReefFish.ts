@@ -23,6 +23,17 @@ export const PAT = { SILVER: 0, BARS: 1, CLOWN: 2, TANG: 3, SPOTS: 4, STRIPE: 5 
  */
 export type FishDetail = 0 | 1 | 2;
 
+/** A thin fin plate from an outline of [z, y] points (x = 0 plane), with uv + colour so it merges with the body. */
+function finPlate(outline: [number, number][], shade: number): THREE.BufferGeometry {
+  const sh = new THREE.Shape(outline.map(([z, y]) => new THREE.Vector2(z, y)));
+  const g = new THREE.ShapeGeometry(sh, 2);
+  g.rotateY(-Math.PI / 2); // shape x -> fish z
+  const n = g.getAttribute('position').count;
+  const col = new Float32Array(n * 3).fill(shade);
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  return g;
+}
+
 export function buildReefFishGeometry(detail: FishDetail = 2): THREE.BufferGeometry {
   const st: Station[] = [
     { z: 0.5, w: 0.02, h: 0.03, y: -0.02, n: 2.2 },
@@ -33,11 +44,8 @@ export function buildReefFishGeometry(detail: FishDetail = 2): THREE.BufferGeome
     { z: -0.34, w: 0.05, h: 0.1, y: 0.0, n: 2.2 },
     { z: -0.46, w: 0.025, h: 0.07, y: 0.0, n: 2.2 },
   ];
-  const body = detail === 2 ? loft(smooth(st, 2), { seg: 12, tile: 1, shade: 0.6 }) : detail === 1 ? loft(smooth(st, 1), { seg: 8, tile: 1, shade: 0.6 }) : loft(st, { seg: 5, tile: 1, shade: 0.6 });
+  const body = detail === 2 ? loft(smooth(st, 3), { seg: 16, tile: 1, shade: 0.6 }) : detail === 1 ? loft(smooth(st, 1), { seg: 8, tile: 1, shade: 0.6 }) : loft(st, { seg: 5, tile: 1, shade: 0.6 });
   const parts: THREE.BufferGeometry[] = [body];
-  // fins are flat ellipsoids: they need few segments (ws x hs: 8 x 5 = 64 triangles, 6 x 3 = 24, 5 x 3 = 20; the old 12 x 9 = 192 each)
-  const fw = detail === 2 ? 8 : detail === 1 ? 6 : 5;
-  const fh = detail === 2 ? 5 : 3;
   // eyes (dark) with a pale ring behind them: only on the near model (6 x 4 = 36 triangles each)
   if (detail === 2) {
     for (const s of [-1, 1]) {
@@ -45,14 +53,22 @@ export function buildReefFishGeometry(detail: FishDetail = 2): THREE.BufferGeome
       parts.push(ball(0.018, 0.04, 0.04, s * 0.092, 0.07, 0.34, 1.25, 6, 4));
     }
   }
-  // dorsal fin (long, soft) and anal fin
-  parts.push(place(ball(0.006, 0.12, 0.3, 0, 0, 0, 0.82, fw, fh), 0, 0.3, -0.04, -0.12));
-  if (detail >= 1) parts.push(place(ball(0.006, 0.07, 0.18, 0, 0, 0, 0.82, fw, fh), 0, -0.27, -0.12, 0.1));
-  // pectoral fins (near only)
-  if (detail === 2) for (const s of [-1, 1]) parts.push(place(ball(0.1, 0.006, 0.06, 0, 0, 0, 0.9, fw, fh), s * 0.16, -0.02, 0.2, 0, s * 0.35, s * 0.35));
-  // tail: two lobes (a fork) at -Z; the shader wags it
-  parts.push(place(ball(0.006, 0.19, 0.12, 0, 0, 0, 0.88, fw, fh), 0, 0.09, -0.6, -0.5));
-  parts.push(place(ball(0.006, 0.19, 0.12, 0, 0, 0, 0.88, fw, fh), 0, -0.09, -0.6, 0.5));
+  // FINS AS THIN PLATES with a real outline (they were flat blobs): a sail-like dorsal fin, an anal fin, pelvic + pectoral fins
+  // and a deeply forked tail on a slim tail stalk. Outlines are [z, y] in the fish frame; the plates lie in the x = 0 plane.
+  const dorsal: [number, number][] = [[0.24, 0.19], [0.17, 0.36], [0.06, 0.44], [-0.06, 0.41], [-0.2, 0.3], [-0.31, 0.14], [-0.3, 0.08], [-0.18, 0.18], [-0.02, 0.26], [0.14, 0.25]];
+  const anal: [number, number][] = [[-0.06, -0.19], [-0.13, -0.33], [-0.24, -0.33], [-0.33, -0.17], [-0.34, -0.08], [-0.24, -0.13], [-0.14, -0.17]];
+  const tail: [number, number][] = [[-0.43, 0.05], [-0.52, 0.14], [-0.64, 0.27], [-0.72, 0.31], [-0.67, 0.15], [-0.61, 0.02], [-0.61, -0.02], [-0.67, -0.15], [-0.72, -0.31], [-0.64, -0.27], [-0.52, -0.14], [-0.43, -0.05]];
+  parts.push(finPlate(dorsal, 0.9), finPlate(anal, 0.88), finPlate(tail, 0.92));
+  if (detail >= 1) {
+    for (const sd of [-1, 1]) {
+      // pectoral fin: behind the gill, swept back and out
+      const pec = finPlate([[0.0, 0.0], [-0.06, 0.05], [-0.17, 0.03], [-0.2, -0.02], [-0.12, -0.04], [-0.02, -0.03]], 0.95);
+      parts.push(place(pec, sd * 0.15, -0.03, 0.22, 0, sd * 0.55, 0));
+      // pelvic fin under the belly
+      const pel = finPlate([[0.0, 0.0], [-0.04, -0.06], [-0.13, -0.09], [-0.1, -0.03]], 0.9);
+      parts.push(place(pel, sd * 0.05, -0.2, 0.12, 0, 0, sd * 0.4));
+    }
+  }
   const g = merge(parts);
   g.deleteAttribute('uv');
   return g;

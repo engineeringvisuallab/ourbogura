@@ -16,6 +16,9 @@ export class Wanted {
     const W = Config.combat.wanted;
     this.active = W.activeWindow;
     this.crimeTime = Math.min(W.starAt[W.starAt.length - 1], this.crimeTime + h * W.bonusPerHeat);
+    // Roktim 2026-12-07 ("armi and polic oporadhi dekhe kono initiative nei"): a crime makes the player wanted AT ONCE (1 star), the police
+    // and the army come for him right away; keeping on gives more stars as before. A killing counts double.
+    if (h > 0) this.crimeTime = Math.max(this.crimeTime, h >= 1 ? W.starAt[0] + 30 : W.starAt[0]);
   }
 
   update(dt: number): void {

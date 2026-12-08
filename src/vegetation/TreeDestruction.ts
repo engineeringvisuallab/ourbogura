@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Bus } from '../core/EventBus';
 import type { FloatingOrigin } from '../world/FloatingOrigin';
 import { chunkOriginX, chunkOriginZ, worldToChunkCoord, chunkKey } from '../world/WorldGrid';
-import { treeMeshes } from './TreeChunkBuilder';
+import { hideTreeInstance, treeMeshes } from './TreeChunkBuilder';
 import type { TreePhysics } from './TreePhysics';
 import { Config } from '../core/Config';
 import { TREE_KIND_COUNT, TREE_STRIDE, TREE_TRUNK, treeKey, treeWidth, type TreeChunkData } from './TreeTypes';
@@ -160,10 +160,7 @@ export class TreeDestruction {
     if (!dead) this.dead.set(key, (dead = new Set()));
     dead.add(treeKey(kind, data[o], data[o + 2]));
     const mesh = ch.meshes[kind];
-    if (mesh) {
-      mesh.setMatrixAt(i, this.zero);
-      mesh.instanceMatrix.needsUpdate = true;
-    }
+    if (mesh) hideTreeInstance(mesh, i, this.zero);
     this.d.physics.removeTree(key, kind, data[o], data[o + 2]);
     if (mesh) this.spawnFalling(mesh, wx, data[o + 1], wz, data[o + 3], data[o + 4], push, treeWidth(kind, data[o + 3]));
   }
@@ -179,7 +176,7 @@ export class TreeDestruction {
       let any = false;
       for (let i = 0, o = 0; o < data.length; o += TREE_STRIDE, i++) {
         if (!dead.has(treeKey(k, data[o], data[o + 2]))) continue;
-        mesh.setMatrixAt(i, this.zero);
+        hideTreeInstance(mesh, i, this.zero);
         this.d.physics.removeTree(key, k, data[o], data[o + 2]);
         any = true;
       }

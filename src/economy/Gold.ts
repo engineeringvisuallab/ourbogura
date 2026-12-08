@@ -37,6 +37,7 @@ export const GoldConfig = {
     pickup: 1.2,
     tanker: 1.8,
     ambulance: 1.4,
+    firetruck: 2.0,
     combine: 2.0,
     truck: 1.8,
   } as Record<VehicleId, number>,
