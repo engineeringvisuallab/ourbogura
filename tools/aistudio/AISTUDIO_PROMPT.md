@@ -6,6 +6,13 @@ You get:
 3. `SV01.jpg`, `SV02.jpg` ...: street view photos. SV01 belongs to dot 1, and so on.
 4. The AREA INFO block typed by the user below the upload (area name, pin lat/lon, photo directions).
 
+5. `MAP_REF.png` + `REFERENCE.txt` (optional): the same map with the roads already in the game (ids RD1, RD2 ...).
+
+## Using the reference
+- Use these roads to place things: say which side of which road a building is on.
+- Do not trace these roads again. In "roads", list only roads visible in MAP.png that are NOT in the reference.
+- If a reference road does not match the image, do not move it; report it in "unsure".
+
 ## Rules
 - Report ONLY what is visible. Never invent. If unsure, write "unknown" and confidence "low".
 - All positions use the MAP.png image: [x, y], each 0-1000, origin at the top-left (x to the right, y down).
@@ -28,7 +35,7 @@ You get:
   "buildings": [{"id":"B1","type":"pucca_flat","center":[0,0],"corners":[[0,0],[0,0],[0,0],[0,0]],
     "floors":1,"roofColor":"#888888","wallColor":"#cccccc","frontFaces":"N|E|S|W|unknown",
     "shops":[{"kind":"tea","signText":"exact text or unknown"}],
-    "seenIn":["SV01"],"details":"veranda, boundary wall, gate, stairs ...","confidence":"high|medium|low"}],
+    "nearRoad":"RD1 or unknown","seenIn":["SV01"],"details":"veranda, boundary wall, gate, stairs ...","confidence":"high|medium|low"}],
   "roads": [{"surface":"earth","widthM":3,"points":[[0,0],[0,0]]}],
   "ponds": [{"outline":[[0,0]],"ghat":false}],
   "fields": [{"kind":"green","outline":[[0,0]]}],

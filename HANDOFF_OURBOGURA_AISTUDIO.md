@@ -11,8 +11,15 @@ screenshots. A chat then puts that data into the game so the area looks like the
 - If something already exists in the game (model, tree, bench, person ...), import and reuse it. Do not make a new one.
 
 ## Status
+- DONE: `tools/make_aistudio_reference.py` (road reference; tested on a blank image, not yet on a real screenshot).
 - DONE: the AI Studio instruction file `tools/aistudio/AISTUDIO_PROMPT.md`, and this handoff.
 - NOT DONE: the converter `tools/make_bogura_ai.py`. No AI data has been merged yet. Build it with the first real area.
+
+## Step A: reference files (before Roktim runs AI Studio)
+Roktim gives the chat the game zip, `MAP.png` and P1 / P2 lat / lon. Read the pin tip pixels from the image, then:
+`python3 tools/make_aistudio_reference.py <project> MAP.png px1,py1,lat1,lon1 px2,py2,lat2,lon2 <out>` (pip: numpy pillow pyproj)
+Give him `MAP_REF.png` + `REFERENCE.txt` for AI Studio. Look at MAP_REF.png first: roads must sit on the real roads
+(if all are shifted, the pins are wrong). MAP.png must not change between Step A and the merge.
 
 ## What Roktim gives the chat (per area, about 200 x 200 m)
 1. The latest game zip (contains this file).
