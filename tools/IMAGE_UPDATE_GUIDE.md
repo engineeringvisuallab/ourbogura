@@ -61,3 +61,7 @@ Change the table `RAISE` / `roadRaise()` there. Smaller roads climb to bigger on
 | `src/bogura/OsmRoads.ts` | road tiles + KML roads, duplicate cut, junction join |
 | `src/bogura/OsmRoadLayer.ts` | road drawing (asphalt, brick, RCC, earth) |
 | `src/bogura/RoadLift.ts` | raised roads |
+
+## AI Studio areas (satellite + street view -> JSON)
+
+See `HANDOFF_OURBOGURA_AISTUDIO.md` in the project root.
